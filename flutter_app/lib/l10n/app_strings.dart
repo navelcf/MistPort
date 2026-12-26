@@ -175,6 +175,12 @@ class S {
         '自定义域名推荐开启；免费 workers.dev 请关闭走 80 端口',
         'Recommended for custom domains; disable for free workers.dev (port 80)',
       );
+  String get tlsDiffHint => t(
+        '443 加密：全程伪装成标准 HTTPS，最稳抗干扰，硬件加速几乎不降速（需绑定自定义域名）。\n'
+        '80 未加密：明文 WebSocket（访问 HTTPS 网站内层仍加密），专为免费 workers.dev 绕过 SNI 阻断设计，但部分严格 Wi-Fi 可能干扰。',
+        '443 TLS: Disguised as standard HTTPS, most resilient with negligible speed overhead (requires custom domain).\n'
+        '80 HTTP: Plain WebSocket (inner HTTPS sites remain encrypted), designed for free workers.dev to bypass SNI blocking.',
+      );
   String get importBtn => t('接入节点并回到工作台', 'Connect & Open Workbench');
   String get tokenGuideBanner => t(
         '新手必看：5 步申请 Cloudflare API Token 详细教程',

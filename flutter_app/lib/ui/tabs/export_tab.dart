@@ -235,7 +235,10 @@ class _ClientImportGridState extends State<_ClientImportGrid>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_pendingSpec == null) return;
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    // 只认 paused（真正完全切走），绝不认 inactive：
+    // Clash Meta 的 ExternalControlActivity 是透明跳板页，打开瞬间只触发 inactive；
+    // 若在 inactive -> resumed 时抢先弹 Dialog，会把焦点抢回 MistPort 导致配置页被压在后台。
+    if (state == AppLifecycleState.paused) {
       _didLeaveForImport = true;
       _fallbackDialogTimer?.cancel();
       return;
@@ -420,16 +423,29 @@ class _ClientImportGridState extends State<_ClientImportGrid>
 
     if (result.ok) {
       vm.markExported();
-      // 不在 startActivity 瞬间弹模态弹窗抢焦点！
-      // 正常跳走时等用户切回 MistPort 再弹出；若 1.5 秒仍未离屏（被系统拦截或桌面端）再优雅弹出提示。
+      final isDesktop = !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.macOS ||
+              defaultTargetPlatform == TargetPlatform.linux);
+      if (isDesktop) {
+        unawaited(_showImportResultDialog(spec, leftApp: true));
+        return;
+      }
+      // 移动端：绝对不在跳转过程中弹模态 Dialog 抢窗口焦点（特别是 Clash Meta 冷启动透明跳板需要 ~0.5s）；
+      // 等用户切去代理客户端保存完再回到 MistPort（paused -> resumed）后再优雅展示提示。
       _pendingSpec = spec;
       _didLeaveForImport = false;
       _fallbackDialogTimer?.cancel();
-      _fallbackDialogTimer = Timer(const Duration(milliseconds: 1500), () {
+      _fallbackDialogTimer = Timer(const Duration(seconds: 4), () {
         if (!mounted || _pendingSpec == null || _didLeaveForImport) return;
         final pending = _pendingSpec!;
         _pendingSpec = null;
-        unawaited(_showImportResultDialog(pending, leftApp: false));
+        toast(
+          s.t(
+            '已向 ${pending.label} 发送配置；若未自动切过去，请手动切到 ${pending.label} 点右上角保存，或用上方「保存 clash.yaml」。',
+            'Config sent to ${pending.label}. If it did not come to the foreground, switch to ${pending.label} and save, or use "Save clash.yaml".',
+          ),
+        );
       });
       return;
     }

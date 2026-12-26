@@ -105,7 +105,11 @@ class LocalConfigServer {
 final _localServer = LocalConfigServer();
 
 /// 每家客户端自己的唤起链接（只唤起选中的那一家）。
-List<String> _candidateUris(ProxyClientSpec spec, String base) {
+/// Android 端可附带精准包名，既走通用 `clash://` 协议又避免多客户端冲突弹选择器。
+List<(String uri, String? androidPackage)> _candidateUris(
+  ProxyClientSpec spec,
+  String base,
+) {
   final url = spec.usesSingBox
       ? '${base}singbox.json'
       : spec.usesVless
@@ -115,26 +119,29 @@ List<String> _candidateUris(ProxyClientSpec spec, String base) {
   final name = Uri.encodeComponent('MistPort');
   return switch (spec.id) {
     'clashmeta' => [
-        'clashmeta://install-config?url=$enc&name=$name',
-        'clash://install-config?url=$enc&name=$name',
+        // 首选与主流机场完全一致的 clash:// + 官方包名直达，不弹选择器
+        ('clash://install-config?url=$enc&name=$name', 'com.github.metacubex.clash.meta'),
+        // 兼容改包名 / Alpha 版 Clash Meta
+        ('clashmeta://install-config?url=$enc&name=$name', null),
+        ('clash://install-config?url=$enc&name=$name', null),
       ],
-    'clash' => ['clash://install-config?url=$enc&name=$name'],
-    'flclash' => ['flclash://install-config?url=$enc&name=$name'],
-    'clashmi' => ['clashmi://install-config?url=$enc&name=$name'],
+    'clash' => [('clash://install-config?url=$enc&name=$name', null)],
+    'flclash' => [('flclash://install-config?url=$enc&name=$name', null)],
+    'clashmi' => [('clashmi://install-config?url=$enc&name=$name', null)],
     'clashverge' => [
-        'clash-verge://install-config?url=$enc&name=$name',
-        'clash://install-config?url=$enc&name=$name',
+        ('clash-verge://install-config?url=$enc&name=$name', null),
+        ('clash://install-config?url=$enc&name=$name', null),
       ],
     'clashbox' => [
-        'clashbox://install-config?url=$enc&name=$name',
-        'clash://install-config?url=$enc&name=$name',
+        ('clashbox://install-config?url=$enc&name=$name', null),
+        ('clash://install-config?url=$enc&name=$name', null),
       ],
     'v2rayng' => [
-        'v2rayng://install-sub?url=$enc',
-        'v2rayng://install-config?url=$enc',
+        ('v2rayng://install-sub?url=$enc', null),
+        ('v2rayng://install-config?url=$enc', null),
       ],
-    'singbox' => ['sing-box://import-remote-profile?url=$enc#$name'],
-    _ => <String>[],
+    'singbox' => [('sing-box://import-remote-profile?url=$enc#$name', null)],
+    _ => <(String, String?)>[],
   };
 }
 
@@ -183,9 +190,12 @@ Future<ProxyImportResult> importProfileToClient({
   }
 
   try {
-    for (final uri in _candidateUris(spec, base)) {
+    for (final (uri, androidPkg) in _candidateUris(spec, base)) {
       final opened = Platform.isAndroid
-          ? await _channel.invokeMethod<bool>('openUri', {'uri': uri})
+          ? await _channel.invokeMethod<bool>('openUri', {
+              'uri': uri,
+              'package': ?androidPkg,
+            })
           : await _openUriDesktop(uri);
       if (opened == true) {
         return ProxyImportResult(app: spec.id);

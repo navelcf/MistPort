@@ -18,6 +18,9 @@ void main() {
       startsWith('vless://77b710f4-813a-482f-8126-47fa6685da13@cf.090227.xyz:443?'),
     );
     expect(res.clashYaml, contains('type: vless'));
+    expect(res.clashYaml, contains('udp: false'));
+    expect(res.clashYaml, contains('enhanced-mode: fake-ip'));
+    expect(res.clashYaml, contains('AND,((NETWORK,UDP),(DST-PORT,443)),REJECT'));
     expect(res.clashYaml, contains('max-early-data: 2048'));
     expect(res.clashYaml, contains('User-Agent: "Mozilla/5.0'));
     expect(res.clashYaml, contains('MistPort 优选节点'));
@@ -26,5 +29,6 @@ void main() {
       userUuid: '77b710f4-813a-482f-8126-47fa6685da13',
     );
     expect(sbJson, contains('"User-Agent": "Mozilla/5.0'));
+    expect(sbJson, contains('"port": 443'));
   });
 }

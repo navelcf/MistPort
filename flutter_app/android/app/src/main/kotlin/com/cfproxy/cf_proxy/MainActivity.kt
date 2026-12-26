@@ -22,7 +22,8 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "openUri" -> {
                         val uri = call.argument<String>("uri") ?: ""
-                        result.success(openUri(uri))
+                        val pkg = call.argument<String>("package")
+                        result.success(openUri(uri, pkg))
                     }
                     "getFilesDir" -> {
                         result.success(filesDir.absolutePath)
@@ -50,25 +51,33 @@ class MainActivity : FlutterActivity() {
             }
     }
 
-    /// 只唤起这个 URL Scheme 对应的那一个 App（链接由 Dart 端按选中的客户端拼好）。
-    /// 优先作为前台 Activity 直接发起跳转（配合 CATEGORY_BROWSABLE，减少国产 ROM 把 NEW_TASK 判为后台弹窗的概率）。
-    private fun openUri(uri: String): Boolean {
+    /// 严格按浏览器唤起外部 App 的标准构造 Intent：
+    /// ACTION_VIEW + CATEGORY_BROWSABLE + FLAG_ACTIVITY_NEW_TASK，
+    /// 确保目标 App（尤其是使用透明 ExternalControlActivity 跳板的 Clash Meta）在独立任务栈拉到前台。
+    private fun openUri(uri: String, targetPackage: String? = null): Boolean {
         if (uri.isEmpty()) return false
         val parsed = Uri.parse(uri)
         try {
             val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!targetPackage.isNullOrBlank()) {
+                    setPackage(targetPackage)
+                }
             }
             startActivity(intent)
             return true
         } catch (_: ActivityNotFoundException) {
-            // 部分 App 未声明 BROWSABLE，尝试不带 BROWSABLE
+            // 部分 App 未声明 BROWSABLE 或安装了非默认包名版本，下面继续兜底
         } catch (_: Exception) {
         }
 
         return try {
             val fallback = Intent(Intent.ACTION_VIEW, parsed).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!targetPackage.isNullOrBlank()) {
+                    setPackage(targetPackage)
+                }
             }
             startActivity(fallback)
             true

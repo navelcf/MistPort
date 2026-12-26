@@ -184,7 +184,24 @@ const _wsBrowserUserAgent =
     'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 String buildClashYaml(List<ProxyNode> nodes, {required String userUuid}) {
-  final lines = <String>['proxies:'];
+  final lines = <String>[
+    'dns:',
+    '  enable: true',
+    '  ipv6: false',
+    '  enhanced-mode: fake-ip',
+    '  fake-ip-range: 198.18.0.1/16',
+    '  default-nameserver:',
+    '    - 223.5.5.5',
+    '    - 119.29.29.29',
+    '  nameserver:',
+    '    - https://dns.alidns.com/dns-query',
+    '    - https://doh.pub/dns-query',
+    '  fallback:',
+    '    - https://1.1.1.1/dns-query',
+    '    - https://dns.google/dns-query',
+    '',
+    'proxies:',
+  ];
   for (final n in nodes) {
     final server = n.address.replaceAll('[', '').replaceAll(']', '');
     lines.addAll([
@@ -193,7 +210,7 @@ String buildClashYaml(List<ProxyNode> nodes, {required String userUuid}) {
       '    server: "$server"',
       '    port: ${n.port}',
       '    uuid: "$userUuid"',
-      '    udp: true',
+      '    udp: false',
       '    tls: ${n.useTls ? 'true' : 'false'}',
       '    network: ws',
     ]);
@@ -223,6 +240,7 @@ String buildClashYaml(List<ProxyNode> nodes, {required String userUuid}) {
     for (final n in nodes) '      - "${n.name}"',
     '',
     'rules:',
+    '  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT',
     '  - MATCH,MistPort 优选节点',
   ]);
   return lines.join('\n');
@@ -290,6 +308,7 @@ String buildSingBoxJson(List<ProxyNode> nodes, {required String userUuid}) {
       'rules': [
         {'action': 'sniff'},
         {'protocol': 'dns', 'action': 'hijack-dns'},
+        {'network': 'udp', 'port': 443, 'action': 'reject'},
         {'ip_is_private': true, 'outbound': 'direct'},
       ],
     },
