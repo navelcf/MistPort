@@ -79,6 +79,8 @@ class AppViewModel extends ChangeNotifier {
   // Cloudflare 多账号与节点 Worker 管理状态
   List<SavedCfAccount> savedAccounts = const [];
   String? selectedAccountId;
+  /// 记住每个 Worker 最近一次在 MistPort 保存/切换的域名模式与 TLS 开关（避免再次修改时无记忆）
+  Map<String, Map<String, dynamic>> workerPrefs = {};
   bool isInspecting = false;
   String? inspectError;
   bool isLoadingWorkers = false;
@@ -240,7 +242,15 @@ class AppViewModel extends ChangeNotifier {
     final data = await _cache.read();
     if (data.isEmpty) return;
 
-    // 0. 恢复已保存的多 Cloudflare 账号（仅存于本机应用私有目录）
+    // 0. 恢复已保存的多 Cloudflare 账号与各 Worker 的域名/TLS 偏好
+    final rawPrefs = data['worker_prefs'];
+    if (rawPrefs is Map) {
+      workerPrefs = {
+        for (final entry in rawPrefs.entries)
+          if (entry.value is Map)
+            entry.key.toString(): Map<String, dynamic>.from(entry.value as Map),
+      };
+    }
     final rawSavedAccs = (data['saved_accounts'] as List?) ?? const [];
     if (rawSavedAccs.isNotEmpty) {
       savedAccounts = [
@@ -333,6 +343,7 @@ class AppViewModel extends ChangeNotifier {
       'cloud_nodes': [for (final n in cachedCloudNodes) n.toJson()],
       'saved_accounts': [for (final a in savedAccounts) a.toJson()],
       'active_account_id': selectedAccountId ?? '',
+      'worker_prefs': workerPrefs,
       'active_host': activeHost ?? '',
       'active_uuid': activeUuid ?? '',
       'active_use_tls': activeUseTls,
@@ -922,28 +933,51 @@ class AppViewModel extends ChangeNotifier {
     userUuid = item.uuid.isNotEmpty ? item.uuid : generateUuidV4();
 
     final zones = currentSavedAccount?.zones ?? const [];
+    CfZone? matchedZone;
+    String matchedPrefix = 'node';
     if (item.customDomains.isNotEmpty && zones.isNotEmpty) {
       final host = item.customDomains.first.toLowerCase();
-      CfZone? matchedZone;
       for (final z in zones) {
         final zName = z.name.toLowerCase();
         if (host == zName || host.endsWith('.$zName')) {
           matchedZone = z;
+          final suffix = '.${z.name.toLowerCase()}';
+          matchedPrefix = host.endsWith(suffix)
+              ? host.substring(0, host.length - suffix.length)
+              : '';
           break;
         }
       }
-      if (matchedZone != null) {
-        domainMode = DomainMode.custom;
-        selectedZoneId = matchedZone.id;
-        final suffix = '.${matchedZone.name.toLowerCase()}';
-        subdomainPrefix = host.endsWith(suffix)
-            ? host.substring(0, host.length - suffix.length)
-            : '';
-        useTls = true;
-      } else {
-        domainMode = DomainMode.workersDev;
-        useTls = false;
-      }
+    }
+
+    // 优先还原该 Worker 最近一次在本机保存/切换的域名模式与 443/80 偏好
+    final pref = workerPrefs[item.scriptName];
+    final curHost = activeHost?.toLowerCase() ?? '';
+    final isCurrentlyActive = curHost.isNotEmpty &&
+        (curHost == item.workersDevHost.toLowerCase() ||
+            item.customDomains.any((d) => d.toLowerCase() == curHost));
+
+    if (matchedZone != null) {
+      selectedZoneId = matchedZone.id;
+      subdomainPrefix = matchedPrefix;
+    }
+
+    if (pref != null) {
+      final prefMode = pref['domainMode']?.toString();
+      domainMode = (prefMode == 'custom' && matchedZone != null) ||
+              (prefMode == 'custom' && zones.isNotEmpty)
+          ? DomainMode.custom
+          : DomainMode.workersDev;
+      useTls = pref['useTls'] == true;
+    } else if (isCurrentlyActive) {
+      final usingWorkersDev = curHost == item.workersDevHost.toLowerCase();
+      domainMode = usingWorkersDev || matchedZone == null
+          ? DomainMode.workersDev
+          : DomainMode.custom;
+      useTls = activeUseTls;
+    } else if (matchedZone != null) {
+      domainMode = DomainMode.custom;
+      useTls = true;
     } else {
       domainMode = DomainMode.workersDev;
       useTls = false;
@@ -1115,6 +1149,19 @@ class AppViewModel extends ChangeNotifier {
     activeUseTls = tls;
     useTls = tls;
     _syncPortsForTls(tls);
+    // 同步记住当前正在使用的 Worker 的 TLS 偏好
+    final cur = activeHost!.toLowerCase();
+    for (final w in currentSavedAccount?.workers ?? const <CfWorkerItem>[]) {
+      final match = cur == w.workersDevHost.toLowerCase() ||
+          w.customDomains.any((d) => d.toLowerCase() == cur);
+      if (match) {
+        workerPrefs[w.scriptName] = {
+          'domainMode': cur == w.workersDevHost.toLowerCase() ? 'workersDev' : 'custom',
+          'useTls': tls,
+        };
+        break;
+      }
+    }
     healthResult = null;
     speedMap = {};
     needsReExport = true;
@@ -1201,6 +1248,10 @@ class AppViewModel extends ChangeNotifier {
       activeHost = finalHost;
       activeUuid = userUuid.trim().toLowerCase();
       activeUseTls = useTls;
+      workerPrefs[cleanName] = {
+        'domainMode': domainMode == DomainMode.custom ? 'custom' : 'workersDev',
+        'useTls': useTls,
+      };
       _syncPortsForTls(useTls);
       healthResult = null;
       speedMap = {};

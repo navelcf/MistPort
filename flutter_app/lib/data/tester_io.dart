@@ -98,6 +98,16 @@ class TesterService {
             diagnosis: 'Cloudflare 返回 Error 1101（脚本异常或触发平台拦截），建议更换 Worker 名称重部署。',
           );
         }
+        if ((statusCode == 301 || statusCode == 308) && !useTls) {
+          return HealthResult(
+            ok: false,
+            statusCode: statusCode,
+            via: label,
+            latencyMs: ms,
+            diagnosis:
+                'Cloudflare 返回 HTTP $statusCode 强制跳转 HTTPS：当前自定义域名开启了「始终使用 HTTPS」，请开启 443 TLS（推荐），或在 Cloudflare 后台关闭 Always Use HTTPS。',
+          );
+        }
         if (statusCode == 403 || statusCode == 404 || statusCode >= 520) {
           lastErr = '$label 返回 HTTP $statusCode';
           continue;
@@ -107,7 +117,7 @@ class TesterService {
           statusCode: statusCode,
           via: label,
           latencyMs: ms,
-          diagnosis: '返回非预期状态码 HTTP $statusCode：${body.isNotEmpty ? body : statusLine}',
+          diagnosis: '返回非预期状态码 HTTP $statusCode（$statusLine）',
         );
       } catch (e) {
         lastErr = '$label 连接失败（$e）';

@@ -510,6 +510,13 @@ void main() {
       expect(vm.subdomainPrefix, 'node');
       expect(vm.enableProxyFallback, isTrue);
       expect(vm.useCustomProxyIp, isFalse);
+      expect(vm.useTls, isTrue);
+
+      // 切换为 80 HTTP 后，再次进入编辑页必须记住上次的 80 设置
+      vm.toggleActiveTls(false);
+      expect(vm.activeUseTls, isFalse);
+      vm.startEditWorker(worker);
+      expect(vm.useTls, isFalse);
 
       final delOk = await vm.deleteWorker(worker);
       expect(delOk, isTrue);

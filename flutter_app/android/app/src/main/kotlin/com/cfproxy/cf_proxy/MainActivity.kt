@@ -27,6 +27,14 @@ class MainActivity : FlutterActivity() {
                     "getFilesDir" -> {
                         result.success(filesDir.absolutePath)
                     }
+                    "startTransferService" -> {
+                        startTransferService()
+                        result.success(true)
+                    }
+                    "stopTransferService" -> {
+                        stopTransferService()
+                        result.success(true)
+                    }
                     "saveToDownloads" -> {
                         val fileName = call.argument<String>("fileName") ?: "mistport.yaml"
                         val content = call.argument<String>("content") ?: ""
@@ -43,18 +51,50 @@ class MainActivity : FlutterActivity() {
     }
 
     /// 只唤起这个 URL Scheme 对应的那一个 App（链接由 Dart 端按选中的客户端拼好）。
-    /// 没有能处理它的 App 时返回 false，不弹选择器、不乱开别的客户端。
+    /// 优先作为前台 Activity 直接发起跳转（配合 CATEGORY_BROWSABLE，减少国产 ROM 把 NEW_TASK 判为后台弹窗的概率）。
     private fun openUri(uri: String): Boolean {
         if (uri.isEmpty()) return false
-        return try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val parsed = Uri.parse(uri)
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+            }
             startActivity(intent)
+            return true
+        } catch (_: ActivityNotFoundException) {
+            // 部分 App 未声明 BROWSABLE，尝试不带 BROWSABLE
+        } catch (_: Exception) {
+        }
+
+        return try {
+            val fallback = Intent(Intent.ACTION_VIEW, parsed).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(fallback)
             true
-        } catch (e: ActivityNotFoundException) {
+        } catch (_: ActivityNotFoundException) {
             false
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun startTransferService() {
+        try {
+            val intent = Intent(this, ConfigTransferService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopTransferService() {
+        try {
+            stopService(Intent(this, ConfigTransferService::class.java))
+        } catch (_: Exception) {
         }
     }
 

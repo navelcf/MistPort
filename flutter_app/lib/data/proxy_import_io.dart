@@ -87,6 +87,9 @@ class LocalConfigServer {
     _server = null;
     _files = const {};
     _token = null;
+    if (Platform.isAndroid) {
+      unawaited(_channel.invokeMethod<bool>('stopTransferService').catchError((_) => false));
+    }
   }
 
   String _newToken() {
@@ -170,6 +173,13 @@ Future<ProxyImportResult> importProfileToClient({
   final base = await _localServer.serve({file: body});
   if (base == null) {
     return const ProxyImportResult(message: 'server-failed');
+  }
+
+  // Android 启动 90 秒短时前台保活服务，防止退后台后被国产 ROM 省电冻结导致 Clash Meta 报 EOF
+  if (Platform.isAndroid) {
+    try {
+      await _channel.invokeMethod<bool>('startTransferService');
+    } catch (_) {}
   }
 
   try {

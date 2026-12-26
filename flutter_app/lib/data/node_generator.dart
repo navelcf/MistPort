@@ -179,6 +179,10 @@ DeployResult generateNodesFromEntries({
   );
 }
 
+const _wsBrowserUserAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+    'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
 String buildClashYaml(List<ProxyNode> nodes, {required String userUuid}) {
   final lines = <String>['proxies:'];
   for (final n in nodes) {
@@ -206,6 +210,7 @@ String buildClashYaml(List<ProxyNode> nodes, {required String userUuid}) {
       '      early-data-header-name: "Sec-WebSocket-Protocol"',
       '      headers:',
       '        Host: "${n.host}"',
+      '        User-Agent: "$_wsBrowserUserAgent"',
     ]);
   }
 
@@ -257,7 +262,10 @@ String buildSingBoxJson(List<ProxyNode> nodes, {required String userUuid}) {
         'transport': {
           'type': 'ws',
           'path': '/?ed=2048',
-          'headers': {'Host': nodes[i].host},
+          'headers': {
+            'Host': nodes[i].host,
+            'User-Agent': _wsBrowserUserAgent,
+          },
         },
       },
     {'type': 'direct', 'tag': 'direct'},

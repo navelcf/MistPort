@@ -19,6 +19,12 @@ void main() {
     );
     expect(res.clashYaml, contains('type: vless'));
     expect(res.clashYaml, contains('max-early-data: 2048'));
+    expect(res.clashYaml, contains('User-Agent: "Mozilla/5.0'));
     expect(res.clashYaml, contains('MistPort 优选节点'));
+    final sbJson = buildSingBoxJson(
+      res.nodes,
+      userUuid: '77b710f4-813a-482f-8126-47fa6685da13',
+    );
+    expect(sbJson, contains('"User-Agent": "Mozilla/5.0'));
   });
 }
