@@ -1,0 +1,617 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:material_ui/material_ui.dart';
+
+import '../../config.dart';
+import '../../data/node_generator.dart';
+import '../../data/proxy_clients.dart';
+import '../../data/proxy_import.dart';
+import '../../data/url_opener.dart';
+import '../icons/app_icons.dart';
+import '../theme/mist_theme.dart';
+import '../view_model.dart';
+import '../widgets/fade_slide_in.dart';
+
+/// Tab 3「导出」：一键唤起 Clash 系 App 导入配置（或保存 clash.yaml）。
+class ExportTab extends StatelessWidget {
+  const ExportTab({super.key, required this.vm});
+  final AppViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final s = vm.s;
+    final res = vm.exportResult;
+
+    if (res == null) {
+      return GlassCard(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 38),
+        child: Column(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: isDark
+                    ? MistPalette.tileBlueBgDark
+                    : MistPalette.tileBlueBgLight,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(
+                AppIcons.share,
+                size: 26,
+                color: isDark
+                    ? MistPalette.tileBlueFgDark
+                    : MistPalette.tileBlueFgLight,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              s.exportEmptyTitle,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              s.exportEmptySub,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () => vm.setTab(1),
+              icon: const Icon(AppIcons.uploadToHost, size: 17),
+              label: Text(s.goDeployTab),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final hasSpeed = vm.speedMap.isNotEmpty;
+    final okCount = vm.speedMap.values.where((item) => item.ok).length;
+
+    return StaggeredColumn(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GlassCard(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? MistPalette.tileBlueBgDark
+                          : MistPalette.tileBlueBgLight,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      AppIcons.share,
+                      size: 19,
+                      color: isDark
+                          ? MistPalette.tileBlueFgDark
+                          : MistPalette.tileBlueFgLight,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.exportReady(res.nodes.length),
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                        Text(
+                          '${res.host} · ${res.useTls ? '443 TLS' : '80 HTTP'}',
+                          style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (hasSpeed && okCount > 0) ...[
+                const SizedBox(height: 12),
+                const Divider(),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    s.onlyAvailableTitle,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    s.onlyAvailableSub(okCount),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: vm.onlyExportAvailable,
+                  onChanged: vm.setOnlyExportAvailable,
+                ),
+              ],
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  try {
+                    final path = await vm.saveClashYamlFile();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(s.t('已保存：$path', 'Saved: $path')),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                  } catch (e) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(s.t('保存失败：$e', 'Save failed: $e'))),
+                    );
+                  }
+                },
+                icon: const Icon(AppIcons.download, size: 17),
+                label: Text(s.saveYaml),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      AppIcons.lock,
+                      size: 14,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      s.t(
+                        '也可以把 clash.yaml 存下来，在代理软件里手动导入；不过更推荐用下面的一键导入客户端，一键唤起对应软件。',
+                        'You can also save clash.yaml and import it manually in your proxy app — but the one-tap clients below are quicker.',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.45,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        _ClientImportGrid(vm: vm),
+      ],
+    );
+  }
+}
+
+/// 一键导入客户端（机场网站同款 2 列格子）：点哪个就只唤起哪个客户端。
+class _ClientImportGrid extends StatefulWidget {
+  const _ClientImportGrid({required this.vm});
+  final AppViewModel vm;
+
+  @override
+  State<_ClientImportGrid> createState() => _ClientImportGridState();
+}
+
+class _ClientImportGridState extends State<_ClientImportGrid> {
+  String? _busy;
+
+  Future<void> _open(ProxyClientSpec spec) async {
+    if (_busy != null) return;
+    final vm = widget.vm;
+    final s = vm.s;
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    void toast(String text, {SnackBarAction? action}) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(text),
+          duration: const Duration(seconds: 6),
+          action: action,
+        ),
+      );
+    }
+
+    if (!_runsHere(spec)) {
+      toast(
+        s.t(
+          '${spec.label} 是 ${_platformNames(spec, vm)} 上的客户端，这台设备是${_hereLabel(vm)}；请改用带对应图标的客户端，或保存 clash.yaml。',
+          '${spec.label} runs on ${_platformNames(spec, vm)}; this device is ${_hereLabel(vm)}. Use a matching client or save clash.yaml.',
+        ),
+      );
+      return;
+    }
+    final res = vm.exportResult;
+    if (res == null) return;
+
+    setState(() => _busy = spec.id);
+    final result = await importProfileToClient(
+      client: spec.id,
+      clashYaml: res.clashYaml,
+      vlessSub: base64Encode(utf8.encode(res.vlessAll)),
+      singBoxJson: buildSingBoxJson(res.nodes, userUuid: res.uuid),
+    );
+    if (!mounted) return;
+    setState(() => _busy = null);
+
+    if (result.ok) {
+      toast(
+        s.t(
+          '已唤起 ${spec.label} 导入配置。顺手去 GitHub 给 MistPort 点个 Star 吧！',
+          'Opened ${spec.label} to import. Enjoying it? Star MistPort on GitHub!',
+        ),
+        action: SnackBarAction(
+          label: s.t('去点 Star', 'Star'),
+          onPressed: () => openExternalUrl(AppConfig.githubRepoUrl),
+        ),
+      );
+      return;
+    }
+
+    final msg = switch (result.message) {
+      'not-android' => s.t(
+          '${spec.label} 在当前系统暂不支持一键唤起，请用「保存 clash.yaml」导入。',
+          'One-tap import is not available on this OS yet; use "Save clash.yaml" instead.',
+        ),
+      'no-app' => s.t(
+          '没唤起 ${spec.label}（可能未安装，或系统没把它注册为该链接的打开方式）。装好后点这里，或改用「保存 clash.yaml」。',
+          '${spec.label} could not be opened (not installed, or it does not register this link). Install it, or use "Save clash.yaml".',
+        ),
+      'server-failed' => s.t(
+          '本机临时订阅服务启动失败，请改用「保存 clash.yaml」。',
+          'Could not start the local loopback server; use "Save clash.yaml".',
+        ),
+      _ => s.t(
+          '唤起 ${spec.label} 失败，请改用「保存 clash.yaml」。',
+          'Could not open ${spec.label}; use "Save clash.yaml".',
+        ),
+    };
+    toast(msg);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final s = widget.vm.s;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return GlassCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              IconBadge(
+                icon: AppIcons.uploadToHost,
+                color: isDark
+                    ? const Color(0xFFB8ABD2)
+                    : const Color(0xFF6A5A8C),
+                size: 36,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.t('一键导入客户端', 'One-tap import to your client'),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      s.t(
+                        '点哪个只唤起哪个。图标标明平台：安卓、电脑、鸿蒙；不适用于本机的会变淡。',
+                        'Only the tapped app opens. Badges show the platform: Android, PC, HarmonyOS — others are dimmed.',
+                      ),
+                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          GridView.count(
+            crossAxisCount: 2,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.7,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              for (final spec in _orderedClients())
+                _ClientTile(
+                  vm: widget.vm,
+                  spec: spec,
+                  busy: _busy == spec.id,
+                  disabled: _busy != null && _busy != spec.id,
+                  onTap: () => _open(spec),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  AppIcons.tip,
+                  size: 14,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  s.t(
+                    'iPhone / iPad 暂不支持一键唤起：请用上方「保存 clash.yaml」导出配置文件，再到 iOS 客户端里手动导入。',
+                    'iPhone / iPad: one-tap import is unavailable — save clash.yaml above and import the file in your iOS client.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.45,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 单个客户端格子：客户端真实图标 + 平台小图标/文字（安卓 / 电脑 / 鸿蒙），
+/// 不适用于当前设备的格子变淡（仍可点，点了会说明原因）。
+class _ClientTile extends StatelessWidget {
+  const _ClientTile({
+    required this.vm,
+    required this.spec,
+    required this.busy,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  final AppViewModel vm;
+  final ProxyClientSpec spec;
+  final bool busy;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final supported = _runsHere(spec);
+    final marks = _platformMarks(spec, isDark);
+
+    return Opacity(
+      opacity: disabled ? 0.45 : (supported ? 1 : 0.62),
+      child: Material(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : const Color(0xFFF3F4F6),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : const Color(0xFFECEDF0),
+            width: 0.5,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: disabled || busy ? null : onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Center(
+              child: busy
+                  ? SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: cs.primary,
+                      ),
+                    )
+                  : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ClipRSuperellipse(
+                            borderRadius: BorderRadius.circular(9),
+                            child: Image.asset(
+                              spec.logoAsset,
+                              width: 32,
+                              height: 32,
+                              fit: BoxFit.cover,
+                              cacheWidth: 128,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                spec.label,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (final m in marks) ...[
+                                    Icon(m.icon, size: 13, color: m.color),
+                                    const SizedBox(width: 3),
+                                  ],
+                                  const SizedBox(width: 1),
+                                  Text(
+                                    _platformShort(spec, vm),
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+typedef _PlatformMark = ({IconData icon, Color color});
+
+List<_PlatformMark> _platformMarks(ProxyClientSpec spec, bool isDark) {
+  final marks = <_PlatformMark>[];
+  final p = spec.platforms;
+  if (p.contains(ClientOs.android)) {
+    marks.add((
+      icon: Icons.android,
+      color: isDark ? MistPalette.okDark : MistPalette.okLight,
+    ));
+  }
+  if (p.contains(ClientOs.windows) ||
+      p.contains(ClientOs.macos) ||
+      p.contains(ClientOs.linux)) {
+    marks.add((
+      icon: Icons.desktop_windows,
+      color: isDark ? MistPalette.tileBlueFgDark : MistPalette.tileBlueFgLight,
+    ));
+  }
+  if (p.contains(ClientOs.harmony)) {
+    marks.add((
+      icon: Icons.smartphone,
+      color: isDark ? MistPalette.tileAmberFgDark : MistPalette.tileAmberFgLight,
+    ));
+  }
+  return marks;
+}
+
+ClientOs? _currentClientOs() {
+  if (kIsWeb) return null;
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android => ClientOs.android,
+    TargetPlatform.iOS => null,
+    TargetPlatform.windows => ClientOs.windows,
+    TargetPlatform.macOS => ClientOs.macos,
+    TargetPlatform.linux => ClientOs.linux,
+    _ => null,
+  };
+}
+
+bool _runsHere(ProxyClientSpec spec) {
+  final here = _currentClientOs();
+  return here == null || spec.platforms.contains(here);
+}
+
+/// 当前设备在界面上的称呼。
+String _hereLabel(AppViewModel vm) {
+  final s = vm.s;
+  if (kIsWeb) return s.t('浏览器预览', 'a browser preview');
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android => s.t('安卓设备', 'Android'),
+    TargetPlatform.iOS => s.t('iPhone / iPad', 'iPhone / iPad'),
+    TargetPlatform.windows => s.t('Windows 电脑', 'Windows PC'),
+    TargetPlatform.macOS => s.t('Mac 电脑', 'Mac'),
+    TargetPlatform.linux => s.t('Linux 电脑', 'Linux PC'),
+    _ => s.t('当前设备', 'this device'),
+  };
+}
+
+/// 格子下方的紧凑平台名：安卓 · 电脑。
+String _platformShort(ProxyClientSpec spec, AppViewModel vm) {
+  final s = vm.s;
+  final p = spec.platforms;
+  final names = <String>[];
+  if (p.contains(ClientOs.android)) names.add(s.t('安卓', 'Android'));
+  if (p.contains(ClientOs.windows) ||
+      p.contains(ClientOs.macos) ||
+      p.contains(ClientOs.linux)) {
+    names.add(s.t('电脑', 'PC'));
+  }
+  if (p.contains(ClientOs.harmony)) names.add(s.t('鸿蒙', 'HarmonyOS'));
+  return names.join(' · ');
+}
+
+/// 提示文案用的完整平台名：安卓、电脑（Windows/macOS/Linux）。
+String _platformNames(ProxyClientSpec spec, AppViewModel vm) {
+  final s = vm.s;
+  final p = spec.platforms;
+  final names = <String>[];
+  if (p.contains(ClientOs.android)) names.add(s.t('安卓', 'Android'));
+  if (p.contains(ClientOs.windows) ||
+      p.contains(ClientOs.macos) ||
+      p.contains(ClientOs.linux)) {
+    final desktops = <String>[
+      if (p.contains(ClientOs.windows)) 'Windows',
+      if (p.contains(ClientOs.macos)) 'macOS',
+      if (p.contains(ClientOs.linux)) 'Linux',
+    ];
+    names.add('${s.t('电脑', 'PC')}（${desktops.join('/')}）');
+  }
+  if (p.contains(ClientOs.harmony)) names.add(s.t('鸿蒙', 'HarmonyOS'));
+  return names.join(s.t('、', ', '));
+}
+
+/// 本机可用的客户端排前面，其次电脑端，最后才是仅其他平台的（iOS / 鸿蒙）。
+List<ProxyClientSpec> _orderedClients() {
+  final here = _currentClientOs();
+  int rank(ProxyClientSpec spec) {
+    if (here != null && spec.platforms.contains(here)) return 0;
+    if (spec.platforms.any(
+      (os) =>
+          os == ClientOs.windows ||
+          os == ClientOs.macos ||
+          os == ClientOs.linux,
+    )) {
+      return 1;
+    }
+    return 2;
+  }
+
+  final indexed = proxyClients.asMap().entries.toList()
+    ..sort((a, b) {
+      final byRank = rank(a.value).compareTo(rank(b.value));
+      return byRank != 0 ? byRank : a.key.compareTo(b.key);
+    });
+  return [for (final entry in indexed) entry.value];
+}

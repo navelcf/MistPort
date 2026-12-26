@@ -1,0 +1,25 @@
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+flutter_app/build/
+flutter_app/.dart_tool/
+flutter_app/.flutter-plugins
+flutter_app/.flutter-plugins-dependencies
+flutter_app/cf-proxy-release.apk
+
+# 本地旧版本备份 / 构建产物 / 运行态文件，不提交
+flutter_app_v2/
+flutter_app_ui_backup/
+flutter_app/android/local.properties
+flutter_app/android/.gradle/
+flutter_app/windows/flutter/ephemeral/
+cloud_hub/
+/app.py
+/cf_api.py
+/node_gen.py
+/tester.py
+/index.html
+flutter_app/test/shots/
+*.apk
+mistport-*.zip

@@ -1,0 +1,321 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'models.dart';
+import 'node_generator.dart';
+
+/// Worker 健康检测（200 OK）与优选节点并发端到端测速（Android / Windows 原生 dart:io）。
+class TesterService {
+  Future<Socket> _openSocket(
+    String ip,
+    int port,
+    String sniHost,
+    bool useTls,
+    Duration timeout,
+  ) async {
+    final raw = await Socket.connect(ip, port, timeout: timeout);
+    if (!useTls) return raw;
+    return SecureSocket.secure(
+      raw,
+      host: sniHost,
+      onBadCertificate: (_) => true,
+    ).timeout(timeout);
+  }
+
+  Future<HealthResult> checkWorkerHealth({
+    required String host,
+    required String preferText,
+    required bool useTls,
+  }) async {
+    final defaultPort = useTls ? 443 : 80;
+    final entries = parsePreferEntries(preferText, defaultPort: defaultPort);
+    final candidates = <(String, int)>[
+      for (final e in entries) (e.address, e.port),
+    ];
+    if (!candidates.any((c) => c.$1 == host && c.$2 == defaultPort)) {
+      candidates.add((host, defaultPort));
+    }
+
+    var lastErr = '';
+    for (final (addr, port) in candidates.take(6)) {
+      final sw = Stopwatch()..start();
+      Socket? sock;
+      try {
+        final cleanAddr = addr.replaceAll('[', '').replaceAll(']', '');
+        final lookup = await InternetAddress.lookup(cleanAddr)
+            .timeout(const Duration(seconds: 4));
+        if (lookup.isEmpty) continue;
+        final ip = lookup.first.address;
+
+        sock = await _openSocket(ip, port, host, useTls, const Duration(seconds: 5));
+        sock.write(
+          'GET / HTTP/1.1\r\n'
+          'Host: $host\r\n'
+          'User-Agent: cf-proxy-check/1.0\r\n'
+          'Connection: close\r\n\r\n',
+        );
+        await sock.flush();
+
+        final bytes = await _readUntil(
+          sock,
+          timeout: const Duration(seconds: 5),
+          stopWhen: (buf) =>
+              buf.length >= 2048 ||
+              utf8.decode(buf, allowMalformed: true).contains('\r\n\r\n'),
+        );
+        final ms = sw.elapsedMilliseconds;
+        final text = utf8.decode(bytes, allowMalformed: true);
+        final lines = text.split('\r\n');
+        final statusLine = lines.isNotEmpty ? lines.first : '';
+        final parts = statusLine.split(' ');
+        final statusCode = parts.length >= 2 ? (int.tryParse(parts[1]) ?? 0) : 0;
+        final sepIdx = text.indexOf('\r\n\r\n');
+        final body = sepIdx != -1 ? text.substring(sepIdx + 4).trim() : '';
+
+        if (statusCode == 200) {
+          return HealthResult(
+            ok: true,
+            statusCode: 200,
+            via: '$addr ($ip:$port)',
+            latencyMs: ms,
+            diagnosis: 'Worker 正常响应 200 OK（经由 $addr，耗时 $ms ms）',
+          );
+        }
+        if (statusCode == 500 && body.contains('1101')) {
+          return HealthResult(
+            ok: false,
+            statusCode: 500,
+            via: '$addr ($ip:$port)',
+            latencyMs: ms,
+            diagnosis: 'Cloudflare 返回 Error 1101（脚本异常或触发平台拦截），建议更换 Worker 名称重部署。',
+          );
+        }
+        if (statusCode == 403 || statusCode == 404 || statusCode >= 520) {
+          lastErr = '$addr 返回 HTTP $statusCode';
+          continue;
+        }
+        return HealthResult(
+          ok: false,
+          statusCode: statusCode,
+          via: '$addr ($ip:$port)',
+          latencyMs: ms,
+          diagnosis: '返回非预期状态码 HTTP $statusCode：${body.isNotEmpty ? body : statusLine}',
+        );
+      } catch (e) {
+        lastErr = '$addr:$port 连接失败（$e）';
+      } finally {
+        sock?.destroy();
+      }
+    }
+
+    final hint = useTls && host.endsWith('.workers.dev')
+        ? '所有入口均连接失败：免费 workers.dev 的 443 TLS 通常被阻断，请关闭 443 TLS 改用 80 端口或绑定自定义域名。'
+        : '所有测试入口均未响应，最后错误：$lastErr';
+    return HealthResult(ok: false, statusCode: 0, diagnosis: hint);
+  }
+
+  Future<List<SpeedResult>> speedtestNodes({
+    required String host,
+    required String userUuid,
+    required String preferText,
+    required bool useTls,
+  }) async {
+    final defaultPort = useTls ? 443 : 80;
+    var entries = parsePreferEntries(preferText, defaultPort: defaultPort);
+    if (entries.isEmpty) {
+      entries = [PreferEntry(address: host, port: defaultPort, remark: '直连默认')];
+    }
+
+    return Future.wait(
+      entries.map(
+        (e) => _testSingleNode(
+          entry: e,
+          host: host,
+          userUuid: userUuid,
+          useTls: useTls,
+        ),
+      ),
+    );
+  }
+
+  Future<SpeedResult> _testSingleNode({
+    required PreferEntry entry,
+    required String host,
+    required String userUuid,
+    required bool useTls,
+  }) async {
+    final sw = Stopwatch()..start();
+    String ip;
+    try {
+      final cleanAddr = entry.address.replaceAll('[', '').replaceAll(']', '');
+      final lookup = await InternetAddress.lookup(cleanAddr)
+          .timeout(const Duration(seconds: 4));
+      if (lookup.isEmpty) {
+        return SpeedResult(
+          address: entry.address,
+          port: entry.port,
+          remark: entry.remark,
+          ip: '',
+          ok: false,
+          detail: 'DNS 无结果',
+        );
+      }
+      ip = lookup.first.address;
+    } catch (_) {
+      return SpeedResult(
+        address: entry.address,
+        port: entry.port,
+        remark: entry.remark,
+        ip: '',
+        ok: false,
+        detail: 'DNS 解析失败',
+      );
+    }
+
+    Socket? sock;
+    try {
+      final uidBytes = _uuidToBytes(userUuid);
+      const targetHost = 'www.gstatic.com';
+      final targetBytes = ascii.encode(targetHost);
+      final httpPayload = ascii.encode(
+        'GET /generate_204 HTTP/1.1\r\n'
+        'Host: www.gstatic.com\r\n'
+        'Connection: close\r\n\r\n',
+      );
+
+      final builder = BytesBuilder()
+        ..addByte(0)
+        ..add(uidBytes)
+        ..addByte(0)
+        ..addByte(1)
+        ..add([0, 80])
+        ..addByte(2)
+        ..addByte(targetBytes.length)
+        ..add(targetBytes)
+        ..add(httpPayload);
+
+      final earlyB64 = base64UrlEncode(builder.toBytes()).replaceAll('=', '');
+      final rng = Random.secure();
+      final wsKey = base64Encode(List<int>.generate(16, (_) => rng.nextInt(256)));
+
+      sock = await _openSocket(
+        ip,
+        entry.port,
+        host,
+        useTls,
+        const Duration(milliseconds: 4500),
+      );
+      sock.write(
+        'GET / HTTP/1.1\r\n'
+        'Host: $host\r\n'
+        'Upgrade: websocket\r\n'
+        'Connection: Upgrade\r\n'
+        'Sec-WebSocket-Key: $wsKey\r\n'
+        'Sec-WebSocket-Version: 13\r\n'
+        'Sec-WebSocket-Protocol: $earlyB64\r\n\r\n',
+      );
+      await sock.flush();
+
+      final buf = await _readUntil(
+        sock,
+        timeout: const Duration(milliseconds: 4500),
+        stopWhen: (data) =>
+            data.length >= 16384 ||
+            utf8.decode(data, allowMalformed: true).contains('204 No Content'),
+      );
+      final ms = sw.elapsedMilliseconds;
+      final text = utf8.decode(buf, allowMalformed: true);
+      if (text.contains('204 No Content')) {
+        return SpeedResult(
+          address: entry.address,
+          port: entry.port,
+          remark: entry.remark,
+          ip: ip,
+          ok: true,
+          latencyMs: ms,
+          detail: '连通 Google (204)',
+        );
+      }
+      final firstLine = text.split('\r\n').first;
+      return SpeedResult(
+        address: entry.address,
+        port: entry.port,
+        remark: entry.remark,
+        ip: ip,
+        ok: false,
+        detail: firstLine.isEmpty ? '无有效响应' : firstLine,
+      );
+    } on TimeoutException {
+      return SpeedResult(
+        address: entry.address,
+        port: entry.port,
+        remark: entry.remark,
+        ip: ip,
+        ok: false,
+        detail: '连接超时',
+      );
+    } catch (e) {
+      final msg = e.toString().contains('timed out') ? '连接超时' : '连接失败';
+      return SpeedResult(
+        address: entry.address,
+        port: entry.port,
+        remark: entry.remark,
+        ip: ip,
+        ok: false,
+        detail: msg,
+      );
+    } finally {
+      sock?.destroy();
+    }
+  }
+
+  Future<List<int>> _readUntil(
+    Socket sock, {
+    required Duration timeout,
+    required bool Function(List<int> buffer) stopWhen,
+  }) async {
+    final completer = Completer<List<int>>();
+    final buffer = <int>[];
+    late final StreamSubscription<Uint8List> sub;
+    final timer = Timer(timeout, () {
+      if (!completer.isCompleted) {
+        sub.cancel();
+        completer.complete(buffer);
+      }
+    });
+
+    sub = sock.listen(
+      (chunk) {
+        buffer.addAll(chunk);
+        if (stopWhen(buffer) && !completer.isCompleted) {
+          timer.cancel();
+          sub.cancel();
+          completer.complete(buffer);
+        }
+      },
+      onDone: () {
+        timer.cancel();
+        if (!completer.isCompleted) completer.complete(buffer);
+      },
+      onError: (_) {
+        timer.cancel();
+        if (!completer.isCompleted) completer.complete(buffer);
+      },
+      cancelOnError: true,
+    );
+
+    return completer.future;
+  }
+
+  List<int> _uuidToBytes(String uuidStr) {
+    final hex = uuidStr.replaceAll('-', '').trim();
+    final out = <int>[];
+    for (var i = 0; i < 32; i += 2) {
+      out.add(int.parse(hex.substring(i, i + 2), radix: 16));
+    }
+    return out;
+  }
+}

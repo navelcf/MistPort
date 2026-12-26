@@ -1,0 +1,397 @@
+import 'package:cf_proxy/data/hub_service.dart';
+import 'package:cf_proxy/data/local_cache.dart';
+import 'package:cf_proxy/data/models.dart';
+import 'package:cf_proxy/ui/view_model.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _MemoryCache extends LocalCache {
+  Map<String, dynamic> store = {};
+
+  @override
+  Future<Map<String, dynamic>> read() async => Map<String, dynamic>.from(store);
+
+  @override
+  Future<void> write(Map<String, dynamic> data) async {
+    store = Map<String, dynamic>.from(data);
+  }
+}
+
+class _FakeHubService extends HubService {
+  DeviceAuthSession? nextDevice;
+  CloudVerifyResult? nextVerify;
+  CloudVerifyResult? nextPresets;
+  int verifyCalls = 0;
+  bool? lastManualFlag;
+
+  @override
+  Future<DeviceAuthSession> requestDeviceCode() async =>
+      nextDevice ??
+      DeviceAuthSession(
+        deviceCode: 'dev-code',
+        userCode: 'ABCD-1234',
+        verificationUri: 'https://github.com/login/device',
+        expiresIn: 900,
+        interval: 5,
+        expiresAt: DateTime(2026, 12, 26, 8, 15),
+      );
+
+  @override
+  Future<CloudVerifyResult> verifyStar({
+    String deviceCode = '',
+    String sessionToken = '',
+    bool manual = false,
+  }) async {
+    verifyCalls += 1;
+    lastManualFlag = manual;
+    return nextVerify ?? const CloudVerifyResult(ok: false, error: 'unconfigured');
+  }
+
+  @override
+  Future<CloudVerifyResult> fetchPresets(String sessionToken) async =>
+      nextPresets ?? const CloudVerifyResult(ok: false, error: 'unconfigured');
+}
+
+void main() {
+  group('PreferEntry & Hub response parsing', () {
+    test('PreferEntry.fromJson parses supportedPorts and falls back to port', () {
+      final dual = PreferEntry.fromJson({
+        'host': '104.16.1.1',
+        'port': 443,
+        'ports': [443, 80],
+        'alias': '云端优选 #1',
+        'source': 'cold',
+      });
+      expect(dual.supportedPorts, [443, 80]);
+
+      final single = PreferEntry.fromJson({
+        'host': '104.16.1.2',
+        'port': 443,
+        'ports': [443],
+        'alias': '云端优选 #2',
+        'source': 'cold',
+      });
+      expect(single.supportedPorts, [443]);
+
+      final fallback = PreferEntry.fromJson({
+        'host': '104.16.1.3',
+        'port': 80,
+        'alias': '旧数据',
+      });
+      expect(fallback.supportedPorts, [80]);
+    });
+
+    test('HubService.parseVerifyResponse distinguishes 403, 401, 429 and 502', () {
+      final hub = HubService();
+
+      final notStarred = hub.parseVerifyResponse({
+        'ok': false,
+        'starred': false,
+        'not_starred': true,
+        'session_token': 'v1.reissued.token',
+        '_http_status': 403,
+      });
+      expect(notStarred.notStarred, isTrue);
+      expect(notStarred.expired, isFalse);
+      expect(notStarred.sessionToken, 'v1.reissued.token');
+
+      final expired = hub.parseVerifyResponse({
+        'ok': false,
+        'expired': true,
+        '_http_status': 401,
+      });
+      expect(expired.expired, isTrue);
+      expect(expired.notStarred, isFalse);
+
+      final serverErr = hub.parseVerifyResponse({
+        'ok': false,
+        'error': 'GitHub API HTTP 502',
+        '_http_status': 502,
+      });
+      expect(serverErr.ok, isFalse);
+      expect(serverErr.expired, isFalse);
+      expect(serverErr.notStarred, isFalse);
+
+      final rateLimited = hub.parseVerifyResponse({
+        'ok': false,
+        'pending': false,
+        'slow_down': true,
+        'error_code': 'rate_limited',
+        '_http_status': 429,
+      });
+      expect(rateLimited.slowDown, isTrue);
+      expect(rateLimited.pending, isFalse);
+      expect(rateLimited.errorCode, 'rate_limited');
+    });
+  });
+
+  group('AppViewModel cloud hub behavior', () {
+    test('Port filtering never injects 443-only cloud nodes into non-TLS 80 mode', () async {
+      final hub = _FakeHubService();
+      final cache = _MemoryCache();
+      final vm = AppViewModel(
+        hubService: hub,
+        localCache: cache,
+        hubConfiguredOverride: true,
+      );
+      vm.activeUseTls = false; // 80 HTTP mode
+      vm.starUnlocked = true;
+      vm.hubSessionToken = 'v1.sess.1';
+
+      hub.nextPresets = const CloudVerifyResult(
+        ok: true,
+        starred: true,
+        sessionToken: 'v1.sess.1',
+        updatedAt: '2026-12-26T00:00:00Z',
+        nodes: [
+          PreferEntry(
+            address: '104.16.2.1',
+            port: 443,
+            remark: '仅443节点',
+            isBuiltIn: true,
+            source: 'cold',
+            supportedPorts: [443],
+          ),
+        ],
+      );
+
+      final (count, fromCloud, note) = await vm.refreshCloudRoutes();
+      expect(count, 0);
+      expect(fromCloud, isTrue);
+      expect(note, isNotNull);
+      expect(vm.preferEntries.any((e) => e.address == '104.16.2.1'), isFalse);
+
+      hub.nextPresets = const CloudVerifyResult(
+        ok: true,
+        starred: true,
+        sessionToken: 'v1.sess.2',
+        updatedAt: '2026-12-26T00:05:00Z',
+        nodes: [
+          PreferEntry(
+            address: '104.16.2.1',
+            port: 443,
+            remark: '仅443节点',
+            isBuiltIn: true,
+            source: 'cold',
+            supportedPorts: [443],
+          ),
+          PreferEntry(
+            address: '104.16.2.2',
+            port: 443,
+            remark: '双端口节点',
+            isBuiltIn: true,
+            source: 'cold',
+            supportedPorts: [443, 80],
+          ),
+        ],
+      );
+
+      final (count2, _, note2) = await vm.refreshCloudRoutes();
+      expect(count2, 1);
+      expect(note2, isNull);
+      // 滑动重签的新 session_token 必须同步覆盖并写入缓存
+      expect(vm.hubSessionToken, 'v1.sess.2');
+      expect(cache.store['session_token'], 'v1.sess.2');
+      final added = vm.preferEntries.firstWhere((e) => e.address == '104.16.2.2');
+      expect(added.port, 80);
+      expect(vm.preferEntries.any((e) => e.address == '104.16.2.1'), isFalse);
+      vm.dispose();
+    });
+
+    test('refreshCloudRoutes preserves starUnlocked on 502, keeps session on 403, clears on 401', () async {
+      final hub = _FakeHubService();
+      final cache = _MemoryCache();
+      final vm = AppViewModel(
+        hubService: hub,
+        localCache: cache,
+        hubConfiguredOverride: true,
+      );
+      vm.activeUseTls = true;
+      vm.starUnlocked = true;
+      vm.hubSessionToken = 'v1.sess.ok';
+      vm.cachedCloudNodes = const [
+        PreferEntry(
+          address: '104.16.9.9',
+          port: 443,
+          remark: '缓存节点',
+          isBuiltIn: true,
+          source: 'cold',
+          supportedPorts: [443, 80],
+        ),
+      ];
+
+      // 502 错误：不撤销解锁，保留缓存
+      hub.nextPresets = const CloudVerifyResult(
+        ok: false,
+        error: 'GitHub API HTTP 502',
+      );
+      final (c502, fromCloud502, note502) = await vm.refreshCloudRoutes();
+      expect(vm.starUnlocked, isTrue);
+      expect(fromCloud502, isFalse);
+      expect(c502, 1);
+      expect(note502, isNotNull);
+
+      // 403 notStarred：锁定云端池，但保留 Worker 重签的新 session_token（点回 Star 免重授权）
+      hub.nextPresets = const CloudVerifyResult(
+        ok: false,
+        starred: false,
+        notStarred: true,
+        sessionToken: 'v1.sess.unstarred',
+      );
+      await vm.refreshCloudRoutes();
+      expect(vm.starUnlocked, isFalse);
+      expect(vm.hubSessionToken, 'v1.sess.unstarred');
+      expect(cache.store['session_token'], 'v1.sess.unstarred');
+
+      // 401 expired：清空 session 并撤销解锁
+      vm.starUnlocked = true;
+      hub.nextPresets = const CloudVerifyResult(ok: false, expired: true);
+      await vm.refreshCloudRoutes();
+      expect(vm.starUnlocked, isFalse);
+      expect(vm.hubSessionToken, isEmpty);
+      vm.dispose();
+    });
+
+    test('Polling stops at deviceAuth.expiresAt even after session_token is acquired, and manual respects expired code', () async {
+      var now = DateTime(2026, 12, 26, 8, 0, 0);
+      final hub = _FakeHubService()
+        ..nextDevice = DeviceAuthSession(
+          deviceCode: 'dev-code',
+          userCode: 'ABCD-1234',
+          verificationUri: 'https://github.com/login/device',
+          expiresIn: 900,
+          interval: 5,
+          expiresAt: DateTime(2026, 12, 26, 8, 15, 0),
+        );
+      final cache = _MemoryCache();
+      final vm = AppViewModel(
+        hubService: hub,
+        localCache: cache,
+        hubConfiguredOverride: true,
+        clock: () => now,
+      );
+
+      // 1) 未换到 session 时若已过 expiresAt，手动验证同样直接拦截不发请求
+      await vm.startGitHubDeviceAuth();
+      now = DateTime(2026, 12, 26, 8, 16, 0);
+      final manualExpired = await vm.verifyStarWithHub(fromPolling: false);
+      expect(manualExpired, isFalse);
+      expect(hub.verifyCalls, 0);
+      expect(vm.deviceAuth, isNull);
+      expect(vm.starAuthMessage, isNotNull);
+
+      // 2) 重新取码后拿到 session_token 但一直不点 Star：超过 15 分钟截止线，轮询自动停止并清 deviceAuth
+      now = DateTime(2026, 12, 26, 8, 0, 0);
+      await vm.startGitHubDeviceAuth();
+      vm.startPollingStarVerification(() {});
+      hub.nextVerify = const CloudVerifyResult(
+        ok: true,
+        starred: false,
+        sessionToken: 'v1.sess.nostar',
+      );
+      await vm.verifyStarWithHub(fromPolling: true);
+      expect(vm.hubSessionToken, 'v1.sess.nostar');
+      expect(vm.isPollingStar, isTrue);
+
+      now = DateTime(2026, 12, 26, 8, 15, 1);
+      final callsBefore = hub.verifyCalls;
+      await vm.verifyStarWithHub(fromPolling: true);
+      expect(vm.isPollingStar, isFalse);
+      expect(vm.deviceAuth, isNull);
+      expect(vm.hubSessionToken, 'v1.sess.nostar'); // 长期会话保留
+      expect(hub.verifyCalls, callsBefore); // 超时后不再发请求
+      expect(vm.starAuthMessage, vm.s.starPollTimeoutWithSessionMsg);
+      vm.dispose();
+    });
+
+    test('Polling stops on expired_token/non-pending error, and 429 manual shows dedicated rate limit message', () async {
+      final now = DateTime(2026, 12, 26, 8, 0, 0);
+      final hub = _FakeHubService();
+      final cache = _MemoryCache();
+      final vm = AppViewModel(
+        hubService: hub,
+        localCache: cache,
+        hubConfiguredOverride: true,
+        clock: () => now,
+      );
+
+      await vm.startGitHubDeviceAuth();
+      vm.startPollingStarVerification(() {});
+      hub.nextVerify = const CloudVerifyResult(
+        ok: false,
+        pending: false,
+        expired: true,
+        errorCode: 'expired_token',
+        error: 'The device_code has expired.',
+      );
+      await vm.verifyStarWithHub(fromPolling: true);
+      expect(vm.isPollingStar, isFalse);
+      expect(vm.deviceAuth, isNull);
+
+      // 429 限流在手动验证时使用独立限流提示，不复用 starPendingMsg
+      await vm.startGitHubDeviceAuth();
+      hub.nextVerify = const CloudVerifyResult(
+        ok: false,
+        pending: false,
+        slowDown: true,
+        errorCode: 'rate_limited',
+        error: 'Too many requests',
+      );
+      await vm.verifyStarWithHub(fromPolling: false);
+      expect(hub.lastManualFlag, isTrue);
+      expect(vm.starAuthMessage, vm.s.starRateLimitedMsg);
+      expect(vm.starAuthMessage, isNot(vm.s.starPendingMsg));
+
+      // 普通服务端非 pending 错误在轮询态立刻停止并展示错误
+      vm.startPollingStarVerification(() {});
+      hub.nextVerify = const CloudVerifyResult(
+        ok: false,
+        pending: false,
+        error: 'Server misconfigured',
+      );
+      await vm.verifyStarWithHub(fromPolling: true);
+      expect(vm.isPollingStar, isFalse);
+      expect(vm.starAuthMessage, 'Server misconfigured');
+      vm.dispose();
+    });
+
+    test('Active host, UUID, TLS mode and custom nodes persist and restore across restarts', () async {
+      final cache = _MemoryCache();
+      final hub = _FakeHubService();
+
+      final vm1 = AppViewModel(
+        hubService: hub,
+        localCache: cache,
+        hubConfiguredOverride: true,
+      );
+      vm1.connectExistingNode(
+        host: 'node.thestewardly.com',
+        uuid: '77B710F4-813A-482F-8126-47FA6685DA13',
+        tls: true,
+      );
+      vm1.addPreferNode(address: '104.16.88.88', port: 443, remark: '我的自选IP');
+      await Future<void>.delayed(Duration.zero);
+      vm1.dispose();
+
+      // 模拟重启 App：从同一个本地缓存恢复
+      final vm2 = AppViewModel(
+        hubService: hub,
+        localCache: cache,
+        hubConfiguredOverride: true,
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(vm2.isDeployed, isTrue);
+      expect(vm2.activeHost, 'node.thestewardly.com');
+      expect(vm2.activeUuid, '77b710f4-813a-482f-8126-47fa6685da13');
+      expect(vm2.activeUseTls, isTrue);
+      expect(
+        vm2.preferEntries.any(
+          (e) => e.address == '104.16.88.88' && e.port == 443 && !e.isBuiltIn,
+        ),
+        isTrue,
+      );
+      expect(vm2.deployResult, isNotNull);
+      vm2.dispose();
+    });
+  });
+}
