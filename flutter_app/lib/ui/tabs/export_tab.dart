@@ -304,12 +304,12 @@ class _ClientImportGridState extends State<_ClientImportGrid>
                   isAndroidClashMeta
                       ? (leftApp
                           ? s.t(
-                              '若刚刚在 Clash Meta 点保存时遇到 EOF，建议先关闭手机当前 VPN 再重试，或直接点下方保存本地 clash.yaml 导入。',
-                              'If Clash Meta reported EOF on Save, disable your active VPN first and retry, or save a local clash.yaml below.',
+                              '若刚刚在 Clash Meta 点保存时遇到 EOF，建议将 MistPort 的系统「省电策略」改为「无限制」并先关闭当前 VPN 后重试，或直接保存本地 clash.yaml 导入。',
+                              'If Clash Meta reported EOF on Save, set MistPort battery policy to "Unrestricted", disable active VPN and retry, or save clash.yaml below.',
                             )
                           : s.t(
-                              '系统拦截了自动跳转：请先关闭当前 VPN，手动切到 Clash Meta 点右上角保存；或直接点下方保存 clash.yaml 从本地文件导入。',
-                              'Auto-switch was blocked by the OS: disable any active VPN and open Clash Meta to save, or save clash.yaml below to import locally.',
+                              '配置已经发送过去了：若未自动跳转，请手动切回 Clash Meta 界面点右上角保存（建议事先将 Clash Meta 留在后台，并把 MistPort 省电策略改为「无限制」）。',
+                              'Config has already been sent: if it did not auto-switch, switch to Clash Meta manually and tap Save (keep Clash Meta in background and set MistPort battery policy to "Unrestricted").',
                             ))
                       : s.t(
                           '已向 ${spec.label} 发送配置导入。如果觉得 MistPort 好用，欢迎去 GitHub 点一颗免费 Star 支持一下！',
@@ -537,6 +537,45 @@ class _ClientImportGridState extends State<_ClientImportGrid>
             ],
           ),
           const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: cs.outlineVariant.withValues(alpha: 0.7),
+                width: 0.75,
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    AppIcons.tip,
+                    size: 15,
+                    color: isDark ? MistPalette.warnDark : MistPalette.warnLight,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.t(
+                      '导入 Clash Meta 小贴士：导入前建议先将 Clash Meta 放在后台，并把 MistPort 的系统「省电策略」改为「无限制」防后台断连；若点击后未自动跳转，直接手动切回 Clash Meta 即可，配置其实已经发送过去了。',
+                      'Clash Meta tip: keep Clash Meta running in the background and set MistPort battery policy to "Unrestricted". If it does not auto-switch, switch to Clash Meta manually — the config has already been sent.',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.48,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
