@@ -652,31 +652,42 @@ class _DeployTabState extends State<DeployTab> {
                       : MistPalette.tileGreenFgLight,
                 ),
               ),
-              const SizedBox(width: 10),
-              Text(
-                s.myWorkersTitle,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: cs.secondary.withValues(alpha: 0.13),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '${workers.length}',
-                  style: TextStyle(
-                    color: cs.secondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    fontFamily: 'monospace',
-                  ),
+              Expanded(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        s.myWorkersTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: cs.secondary.withValues(alpha: 0.13),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${workers.length}',
+                        style: TextStyle(
+                          color: cs.secondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 4),
               IconButton(
                 tooltip: s.t('刷新节点列表', 'Refresh Workers'),
                 visualDensity: VisualDensity.compact,
@@ -689,17 +700,16 @@ class _DeployTabState extends State<DeployTab> {
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(AppIcons.refresh, size: 19),
+                    : const Icon(AppIcons.refresh, size: 18),
               ),
-              const SizedBox(width: 4),
               FilledButton.icon(
                 onPressed: vm.startCreateWorker,
                 style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                icon: const Icon(AppIcons.add, size: 16),
+                icon: const Icon(AppIcons.add, size: 15),
                 label: Text(
                   s.newWorkerBtn,
                   style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
@@ -786,21 +796,31 @@ class _DeployTabState extends State<DeployTab> {
           else
             for (var i = 0; i < workers.length; i++) ...[
               if (i > 0) const SizedBox(height: 10),
-              _WorkerRowCard(
-                item: workers[i],
-                isActive: _isCurrentActiveWorker(vm, workers[i]),
-                isDeleting: vm.deletingWorkerName == workers[i].scriptName,
-                okColor: okColor,
-                s: s,
-                onUse: () {
-                  vm.useWorker(workers[i]);
-                  _toast(
-                    context,
-                    s.t('已切换节点：${workers[i].preferredHost}', 'Switched to ${workers[i].preferredHost}'),
+              Builder(
+                builder: (context) {
+                  final item = workers[i];
+                  final isActive = _isCurrentActiveWorker(vm, item);
+                  return _WorkerRowCard(
+                    item: item,
+                    isActive: isActive,
+                    displayHost: isActive && (vm.activeHost?.isNotEmpty ?? false)
+                        ? vm.activeHost!
+                        : item.preferredHost,
+                    displayUseTls: isActive ? vm.activeUseTls : item.useTls,
+                    isDeleting: vm.deletingWorkerName == item.scriptName,
+                    okColor: okColor,
+                    s: s,
+                    onUse: () {
+                      vm.useWorker(item);
+                      _toast(
+                        context,
+                        s.t('已切换节点：${item.preferredHost}', 'Switched to ${item.preferredHost}'),
+                      );
+                    },
+                    onEdit: () => vm.startEditWorker(item),
+                    onDelete: () => _confirmDeleteWorker(context, item),
                   );
                 },
-                onEdit: () => vm.startEditWorker(workers[i]),
-                onDelete: () => _confirmDeleteWorker(context, workers[i]),
               ),
             ],
         ],
@@ -1228,6 +1248,8 @@ class _WorkerRowCard extends StatelessWidget {
   const _WorkerRowCard({
     required this.item,
     required this.isActive,
+    required this.displayHost,
+    required this.displayUseTls,
     required this.isDeleting,
     required this.okColor,
     required this.s,
@@ -1238,6 +1260,8 @@ class _WorkerRowCard extends StatelessWidget {
 
   final CfWorkerItem item;
   final bool isActive;
+  final String displayHost;
+  final bool displayUseTls;
   final bool isDeleting;
   final Color okColor;
   final dynamic s;
@@ -1290,7 +1314,7 @@ class _WorkerRowCard extends StatelessWidget {
                     if (isActive)
                       _MiniTag(text: s.workerInUse as String, color: okColor),
                     _MiniTag(
-                      text: item.useTls ? '443 TLS' : '80 HTTP',
+                      text: displayUseTls ? '443 TLS' : '80 HTTP',
                       color: cs.secondary,
                     ),
                     _MiniTag(
@@ -1310,7 +1334,7 @@ class _WorkerRowCard extends StatelessWidget {
               const SizedBox(width: 17),
               Expanded(
                 child: Text(
-                  item.preferredHost.isNotEmpty ? item.preferredHost : item.uuid,
+                  displayHost.isNotEmpty ? displayHost : item.uuid,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1418,7 +1442,7 @@ class _CapsuleSwitch extends StatelessWidget {
                 onTap: () => onChanged(i),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                   alignment: Alignment.center,
                   decoration: ShapeDecoration(
                     color: index == i ? cs.primary : Colors.transparent,
@@ -1426,8 +1450,10 @@ class _CapsuleSwitch extends StatelessWidget {
                   ),
                   child: Text(
                     labels[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: index == i ? cs.onPrimary : cs.onSurfaceVariant,
                     ),

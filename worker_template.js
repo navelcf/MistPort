@@ -137,10 +137,11 @@ async function openTcpRelay(
       if (!nextRetry) {
         tcpSocket.closed.catch(() => {}).finally(() => safeClose(serverSocket));
       }
-      await pumpRemoteToWs(tcpSocket, serverSocket, ackHeader, nextRetry);
+      // 注意：绝不能 await pumpRemoteToWs，否则会阻塞 WritableStream 导致后续 TLS 握手包无法转发！
+      pumpRemoteToWs(tcpSocket, serverSocket, ackHeader, nextRetry);
     } catch {
       if (nextRetry) {
-        await nextRetry();
+        retryAt(index + 1);
       } else {
         safeClose(serverSocket);
       }
@@ -150,7 +151,7 @@ async function openTcpRelay(
   const firstRetry = relayList.length > 0 ? () => retryAt(0) : null;
   try {
     const tcpSocket = await connectAndSend(targetHost, targetPort);
-    await pumpRemoteToWs(tcpSocket, serverSocket, ackHeader, firstRetry);
+    pumpRemoteToWs(tcpSocket, serverSocket, ackHeader, firstRetry);
   } catch {
     if (firstRetry) {
       await firstRetry();

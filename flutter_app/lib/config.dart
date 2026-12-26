@@ -4,7 +4,7 @@ library;
 abstract final class AppConfig {
   static const appName = 'MistPort';
   static const appSubtitle = '雾港 · Cloudflare 边缘节点工作台';
-  static const appVersion = '1.0.3';
+  static const appVersion = '1.0.4';
 
   /// 你的 GitHub 仓库主页（点击「去 GitHub 点 Star」和反馈时会跳转到这里）
   static const githubRepoUrl = 'https://github.com/navelcf/MistPort';

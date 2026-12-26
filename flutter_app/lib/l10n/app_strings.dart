@@ -127,8 +127,8 @@ class S {
         '仅会从本机清除「$name」的 API Token 缓存，不会删除你 Cloudflare 账号里的任何 Worker。',
         'Only removes the saved API Token for "$name" from this device. Your Cloudflare Workers remain intact.',
       );
-  String get myWorkersTitle => t('MistPort 节点', 'MistPort Workers');
-  String get newWorkerBtn => t('新建节点', 'New Worker');
+  String get myWorkersTitle => t('MistPort 节点', 'Workers');
+  String get newWorkerBtn => t('新建', 'New');
   String get createFirstWorkerBtn => t('新建第一个节点 Worker', 'Create Your First Worker');
   String get loadingWorkers => t('正在读取账号下的 MistPort 节点...', 'Loading MistPort workers...');
   String get emptyWorkersTitle => t('当前账号还没有部署任何节点', 'No MistPort Workers Yet');
@@ -208,7 +208,7 @@ class S {
         '开启后可打开同套 Cloudflare 的网站；看 YouTube/Google 仍优先直连不降速',
         'Unblocks sites hosted behind Cloudflare; YouTube/Google stay direct',
       );
-  String get proxyBuiltInMode => t('内置多组公益兜底 (推荐)', 'Built-in Pool (Auto)');
+  String get proxyBuiltInMode => t('内置公益兜底', 'Built-in Pool');
   String get proxyCustomMode => t('自定义填写', 'Custom');
   String get proxyBuiltInHint => t(
         '已内置 4 组多地区公益反代池，单组失效时 Worker 自动按序切换下一组，无需手动填写。',

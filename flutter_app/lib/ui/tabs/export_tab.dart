@@ -253,23 +253,108 @@ class _ClientImportGridState extends State<_ClientImportGrid> {
     setState(() => _busy = null);
 
     if (result.ok) {
+      vm.markExported();
       final isAndroidClashMeta = !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android &&
           spec.id == 'clashmeta';
-      toast(
-        isAndroidClashMeta
-            ? s.t(
-                '已发送给 Clash Meta：请直接点右上角保存。若未自动跳转或保存报 EOF，可先打开 Clash Meta 在后台，或直接用上方「保存 clash.yaml」从本地文件导入。',
-                'Sent to Clash Meta — tap Save. If blocked by OS or EOF occurs, keep Clash Meta in background or use "Save clash.yaml" to import locally.',
-              )
-            : s.t(
-                '已唤起 ${spec.label} 导入配置。顺手去 GitHub 给 MistPort 点个 Star 吧！',
-                'Opened ${spec.label} to import. Enjoying it? Star MistPort on GitHub!',
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) {
+          final dcs = Theme.of(ctx).colorScheme;
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final okColor = isDark ? MistPalette.okDark : MistPalette.okLight;
+          return Dialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
+            constraints: const BoxConstraints(minWidth: 290, maxWidth: 380),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: okColor.withValues(alpha: 0.14),
+                      ),
+                      child: Icon(AppIcons.done, color: okColor, size: 28),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    s.t('已发送至 ${spec.label}', 'Sent to ${spec.label}'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    isAndroidClashMeta
+                        ? s.t(
+                            '请在 Clash Meta 右上角点击保存按钮即可生效。\n\n若系统拦截未自动跳转或保存报 EOF，可先打开 Clash Meta 在后台重试，或直接点下方保存本地 YAML 文件导入。',
+                            'Tap Save in Clash Meta to finish importing.\n\nIf OS blocked auto-switch or EOF occurs, keep Clash Meta in background or save a local YAML file below.',
+                          )
+                        : s.t(
+                            '已在 ${spec.label} 中打开配置导入。如果觉得 MistPort 好用，欢迎去 GitHub 点一颗免费 Star 支持一下！',
+                            'Opened ${spec.label} to import your routes. Enjoying MistPort? Give us a Star on GitHub!',
+                          ),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.5,
+                      color: dcs.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  if (isAndroidClashMeta) ...[
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        Navigator.of(ctx).pop();
+                        try {
+                          final path = await vm.saveClashYamlFile();
+                          if (mounted) {
+                            toast(s.t('已保存：$path', 'Saved: $path'));
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            toast(s.t('保存失败：$e', 'Save failed: $e'));
+                          }
+                        }
+                      },
+                      icon: const Icon(AppIcons.download, size: 16),
+                      label: Text(s.saveYaml),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextButton(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            openExternalUrl(AppConfig.githubRepoUrl);
+                          },
+                          child: Text(s.t('去点 Star', 'Star on GitHub')),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: Text(s.t('知道了', 'Done')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-        action: SnackBarAction(
-          label: s.t('去点 Star', 'Star'),
-          onPressed: () => openExternalUrl(AppConfig.githubRepoUrl),
-        ),
+            ),
+          );
+        },
       );
       return;
     }
