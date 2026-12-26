@@ -112,7 +112,55 @@ class S {
   String get copyVless => t('复制该条 VLESS', 'Copy VLESS URI');
   String get remove => t('移除', 'Remove');
 
-  // 部署页
+  // 部署与多账号节点管理页
+  String get cfAccountsTitle => t('Cloudflare 账号', 'Cloudflare Accounts');
+  String get addAccountBtn => t('添加账号', 'Add Account');
+  String get addAccountTitle => t('添加 Cloudflare 账号', 'Connect Cloudflare Account');
+  String get addAccountSub => t(
+        'Token 仅保存在本机应用私有目录，绝不上传第三方服务器；支持添加多个账号分类管理（同账号自动去重）。',
+        'Token is stored locally on your device only. Add multiple accounts to manage separately.',
+      );
+  String get connectAccountBtn => t('连接并读取账号节点', 'Connect & Load Workers');
+  String get removeAccountBtn => t('移除本机账号', 'Remove Locally');
+  String get removeAccountConfirmTitle => t('移除本机保存的账号？', 'Remove Saved Account?');
+  String removeAccountConfirmBody(String name) => t(
+        '仅会从本机清除「$name」的 API Token 缓存，不会删除你 Cloudflare 账号里的任何 Worker。',
+        'Only removes the saved API Token for "$name" from this device. Your Cloudflare Workers remain intact.',
+      );
+  String get myWorkersTitle => t('MistPort 节点', 'MistPort Workers');
+  String get newWorkerBtn => t('新建节点', 'New Worker');
+  String get createFirstWorkerBtn => t('新建第一个节点 Worker', 'Create Your First Worker');
+  String get loadingWorkers => t('正在读取账号下的 MistPort 节点...', 'Loading MistPort workers...');
+  String get emptyWorkersTitle => t('当前账号还没有部署任何节点', 'No MistPort Workers Yet');
+  String get emptyWorkersSub => t(
+        '点击下方按钮即可一键新建并部署你的专属边缘节点（账号内其他用途的 Worker 已自动隐藏保护）。',
+        'Create your first edge Worker below. Non-MistPort workers in this account are automatically hidden.',
+      );
+  String get workerInUse => t('使用中', 'Active');
+  String get useThisWorker => t('使用', 'Use');
+  String get editWorkerTip => t('修改配置', 'Edit');
+  String get deleteWorkerTip => t('删除 Worker', 'Delete');
+  String get deleteWorkerConfirmTitle => t('确认删除此 Worker？', 'Delete This Worker?');
+  String deleteWorkerConfirmBody(String name) => t(
+        '将从 Cloudflare 永久删除 Worker「$name」，删除后依赖它的客户端配置将失效，确定继续吗？',
+        'Permanently deletes "$name" from Cloudflare. Existing proxy configs pointing to it will stop working.',
+      );
+  String get backToWorkers => t('返回节点列表', 'Back to Workers');
+  String get createWorkerHeader => t('新建节点 Worker', 'Create New Worker');
+  String editWorkerHeader(String name) => t('修改节点 · $name', 'Edit Worker · $name');
+  String get updateWorkerNow => t('保存并更新 Worker', 'Update Worker');
+  String get workerNameReadOnlyHelp => t(
+        'Cloudflare 不支持直接重命名 Worker；如需改名请新建后删除旧节点',
+        'Cloudflare does not support renaming workers; create a new one if needed',
+      );
+  String get manualImportFooter =>
+      t('没有 API Token？手动接入他人分享的节点', 'No API Token? Connect a shared node manually');
+  String get manualImportNote => t(
+        '仅填入域名与 UUID 即可测速和导出配置，无需 API Token（无法修改或删除远端 Worker）。',
+        'Enter hostname & UUID to test and export without an API Token (read-only access).',
+      );
+  String get proxyOnBadge => t('反代兜底', 'ProxyIP On');
+  String get proxyOffBadge => t('纯直连', 'Direct Only');
   String get deployToCf => t('一键部署到 Cloudflare', 'Deploy to Cloudflare');
   String get importExisting => t('导入已有节点', 'Import Existing');
   String get importTitle => t('导入已部署的 Worker 节点', 'Import Deployed Worker');
@@ -143,11 +191,35 @@ class S {
   String get workerNameHelp =>
       t('小写字母、数字或连字符(-)，例如 edge', 'Lowercase letters, digits or hyphens, e.g. edge');
   String get customDomainMode => t('自定义域名 (最稳)', 'Custom Domain (Best)');
+  String get customDomainGuideLink =>
+      t('如何把新域名接入 Cloudflare？查看 3 步前置教程', 'How to onboard a domain to Cloudflare? 3-step guide');
+  String get noZonesTitle =>
+      t('当前账号下暂无已生效的托管域名', 'No active Cloudflare domains detected');
+  String get noZonesSub => t(
+        '查看 3 步教程把域名改 NS 接入 Cloudflare，或切到右侧免费 workers.dev',
+        'View the 3-step NS setup guide, or switch to free workers.dev',
+      );
   String get freeWorkersMode => t('免费 workers.dev', 'Free workers.dev');
   String get subPrefix => t('子域名前缀', 'Subdomain');
   String get rootZone => t('托管根域名', 'Root Zone');
-  String get proxyIpLabel => t('ProxyIP 反代兜底（选填）', 'Fallback ProxyIP (Optional)');
-  String get proxyIpHint => t('留空也可畅看 YouTube / Google', 'Leave blank for YouTube / Google');
+  String get proxyFallbackTitle =>
+      t('启用反代兜底 (ProxyIP)', 'Enable Fallback ProxyIP');
+  String get proxyFallbackSub => t(
+        '开启后可打开同套 Cloudflare 的网站；看 YouTube/Google 仍优先直连不降速',
+        'Unblocks sites hosted behind Cloudflare; YouTube/Google stay direct',
+      );
+  String get proxyBuiltInMode => t('内置多组公益兜底 (推荐)', 'Built-in Pool (Auto)');
+  String get proxyCustomMode => t('自定义填写', 'Custom');
+  String get proxyBuiltInHint => t(
+        '已内置 4 组多地区公益反代池，单组失效时 Worker 自动按序切换下一组，无需手动填写。',
+        'Uses 4 multi-region community fallback pools with automatic failover inside your Worker.',
+      );
+  String get proxyIpLabel => t('自定义 ProxyIP 地址', 'Custom ProxyIP Address');
+  String get proxyIpHint => t('例如 host1,host2（支持逗号分隔多条）', 'e.g. host1,host2 (comma-separated)');
+  String get proxyCustomHelper => t(
+        '支持填入 1 条或多条（逗号分隔）IP / 域名，按顺序自动回落切换',
+        'Enter one or more comma-separated IPs/domains for automatic failover',
+      );
   String get deploying => t('正在部署到 Cloudflare...', 'Deploying Worker...');
   String get deployNow => t('一键部署 Worker', 'Deploy Worker');
 

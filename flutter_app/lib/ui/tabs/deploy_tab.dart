@@ -1,13 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/models.dart';
 import '../icons/app_icons.dart';
-import '../widgets/fade_slide_in.dart';
-
+import '../pages/custom_domain_guide_page.dart';
 import '../pages/token_guide_page.dart';
 import '../theme/mist_theme.dart';
 import '../view_model.dart';
+import '../widgets/fade_slide_in.dart';
 
-/// Tab 2「部署」：全局唯一的 Cloudflare 一键部署 / 导入已有节点中心（支持中英双语）。
+/// Tab 2「部署」：Cloudflare 多账号与 MistPort 节点管理台（支持新建、原地修改、删除、多账号去重切换，以及底部无 Token 手动接入）。
 class DeployTab extends StatefulWidget {
   const DeployTab({super.key, required this.vm});
   final AppViewModel vm;
@@ -17,34 +18,25 @@ class DeployTab extends StatefulWidget {
 }
 
 class _DeployTabState extends State<DeployTab> {
-  int _mode = 0;
   bool _obscureToken = true;
+  final _tokenCtrl = TextEditingController();
+  final _accountIdCtrl = TextEditingController();
 
-  late final TextEditingController _tokenCtrl;
-  late final TextEditingController _accountIdCtrl;
   late final TextEditingController _scriptCtrl;
   late final TextEditingController _uuidCtrl;
   late final TextEditingController _prefixCtrl;
   late final TextEditingController _proxyIpCtrl;
 
-  late final TextEditingController _existingHostCtrl;
-  late final TextEditingController _existingUuidCtrl;
-  bool _existingTls = false;
+  String? _lastEditorKey;
 
   @override
   void initState() {
     super.initState();
     final vm = widget.vm;
-    _tokenCtrl = TextEditingController(text: vm.apiToken);
-    _accountIdCtrl = TextEditingController(text: vm.manualAccountId);
     _scriptCtrl = TextEditingController(text: vm.scriptName);
     _uuidCtrl = TextEditingController(text: vm.userUuid);
     _prefixCtrl = TextEditingController(text: vm.subdomainPrefix);
     _proxyIpCtrl = TextEditingController(text: vm.proxyIp);
-
-    _existingHostCtrl = TextEditingController(text: vm.activeHost ?? '');
-    _existingUuidCtrl = TextEditingController(text: vm.activeUuid ?? '');
-    _existingTls = vm.activeUseTls;
   }
 
   @override
@@ -55,9 +47,302 @@ class _DeployTabState extends State<DeployTab> {
     _uuidCtrl.dispose();
     _prefixCtrl.dispose();
     _proxyIpCtrl.dispose();
-    _existingHostCtrl.dispose();
-    _existingUuidCtrl.dispose();
     super.dispose();
+  }
+
+  void _syncEditorControllers(AppViewModel vm) {
+    final key = '${vm.showWorkerEditor}|${vm.editingWorkerName ?? ''}|${vm.selectedAccountId ?? ''}';
+    if (_lastEditorKey != key) {
+      _lastEditorKey = key;
+      _scriptCtrl.text = vm.scriptName;
+      _uuidCtrl.text = vm.userUuid;
+      _prefixCtrl.text = vm.subdomainPrefix;
+      _proxyIpCtrl.text = vm.proxyIp;
+    } else if (_uuidCtrl.text != vm.userUuid) {
+      _uuidCtrl.text = vm.userUuid;
+    }
+  }
+
+  void _toast(BuildContext context, String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<void> _showAddAccountDialog(BuildContext context) async {
+    final vm = widget.vm;
+    final s = vm.s;
+    final tokenCtrl = TextEditingController();
+    final accIdCtrl = TextEditingController();
+    var obscure = true;
+    String? dialogError;
+    var submitting = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final cs = Theme.of(ctx).colorScheme;
+          return Dialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+            constraints: const BoxConstraints(minWidth: 300, maxWidth: 420),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.addAccountTitle,
+                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.addAccountSub,
+                    style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant, height: 1.45),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: tokenCtrl,
+                    obscureText: obscure,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      labelText: 'Cloudflare API Token *',
+                      hintText: s.tokenHint,
+                      suffixIcon: IconButton(
+                        icon: Icon(obscure ? AppIcons.showSecret : AppIcons.hideSecret),
+                        onPressed: () => setDialogState(() => obscure = !obscure),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: accIdCtrl,
+                    autocorrect: false,
+                    decoration: InputDecoration(labelText: s.accountIdOpt),
+                  ),
+                  if (dialogError != null) ...[
+                    const SizedBox(height: 10),
+                    Text(dialogError!, style: TextStyle(color: cs.error, fontSize: 12.5)),
+                  ],
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+                        child: Text(s.cancel),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: submitting
+                            ? null
+                            : () async {
+                                setDialogState(() {
+                                  submitting = true;
+                                  dialogError = null;
+                                });
+                                final res = await vm.addOrUpdateCfAccount(
+                                  tokenCtrl.text,
+                                  manualAccountId: accIdCtrl.text,
+                                );
+                                if (!ctx.mounted) return;
+                                if (res.ok) {
+                                  Navigator.of(ctx).pop();
+                                  if (context.mounted) _toast(context, res.message);
+                                } else {
+                                  setDialogState(() {
+                                    submitting = false;
+                                    dialogError = res.message;
+                                  });
+                                }
+                              },
+                        icon: submitting
+                            ? SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: cs.onPrimary,
+                                ),
+                              )
+                            : const Icon(AppIcons.cloud, size: 17),
+                        label: Text(submitting ? s.readingAccount : s.connectAccountBtn),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    tokenCtrl.dispose();
+    accIdCtrl.dispose();
+  }
+
+  Future<void> _showManualImportDialog(BuildContext context) async {
+    final vm = widget.vm;
+    final s = vm.s;
+    final hostCtrl = TextEditingController(text: vm.activeHost ?? '');
+    final uuidCtrl = TextEditingController(text: vm.activeUuid ?? '');
+    var useTls = vm.activeUseTls;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final cs = Theme.of(ctx).colorScheme;
+          return Dialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+            constraints: const BoxConstraints(minWidth: 300, maxWidth: 420),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.importTitle,
+                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.manualImportNote,
+                    style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant, height: 1.45),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: hostCtrl,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      labelText: s.nodeDomain,
+                      hintText: 'edge.yourname.workers.dev / node.example.com',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: uuidCtrl,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      labelText: s.uuidLabel,
+                      hintText: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(s.enableTls),
+                    subtitle: Text(s.tlsSub),
+                    value: useTls,
+                    onChanged: (v) => setDialogState(() => useTls = v),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: Text(s.cancel),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: () {
+                          final h = hostCtrl.text.trim();
+                          final u = uuidCtrl.text.trim();
+                          if (h.isEmpty || u.isEmpty) return;
+                          vm.connectExistingNode(host: h, uuid: u, tls: useTls);
+                          Navigator.of(ctx).pop();
+                          vm.setTab(0);
+                          if (context.mounted) {
+                            _toast(context, s.t('已接入节点：$h', 'Connected: $h'));
+                          }
+                        },
+                        icon: const Icon(AppIcons.done, size: 17),
+                        label: Text(s.importBtn),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    hostCtrl.dispose();
+    uuidCtrl.dispose();
+  }
+
+  Future<void> _confirmDeleteWorker(BuildContext context, CfWorkerItem item) async {
+    final vm = widget.vm;
+    final s = vm.s;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.deleteWorkerConfirmTitle),
+        content: Text(s.deleteWorkerConfirmBody(item.scriptName)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.deleteWorkerTip),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final ok = await vm.deleteWorker(item);
+    if (!context.mounted) return;
+    if (ok) {
+      _toast(context, s.t('已删除节点：${item.scriptName}', 'Deleted: ${item.scriptName}'));
+    }
+  }
+
+  Future<void> _confirmRemoveAccount(BuildContext context, SavedCfAccount acc) async {
+    final vm = widget.vm;
+    final s = vm.s;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.removeAccountConfirmTitle),
+        content: Text(s.removeAccountConfirmBody(acc.accountName)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.removeAccountBtn),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    await vm.removeSavedAccount(acc.accountId);
+    if (context.mounted) {
+      _toast(context, s.t('已移除本机保存的账号', 'Removed saved account'));
+    }
   }
 
   @override
@@ -66,88 +351,15 @@ class _DeployTabState extends State<DeployTab> {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final s = vm.s;
-    if (_uuidCtrl.text != vm.userUuid) {
-      _uuidCtrl.text = vm.userUuid;
-    }
-    final acc = vm.currentAccount;
-    final zones = acc?.zones ?? const [];
+    _syncEditorControllers(vm);
+
+    final activeAcc = vm.currentSavedAccount;
 
     return StaggeredColumn(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _CapsuleSwitch(
-          index: _mode,
-          labels: [s.deployToCf, s.importExisting],
-          onChanged: (i) => setState(() => _mode = i),
-        ),
-        const SizedBox(height: 14),
-
-        if (_mode == 1)
-          GlassCard(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  s.importTitle,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  s.importSub,
-                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _existingHostCtrl,
-                  autocorrect: false,
-                  decoration: InputDecoration(
-                    labelText: s.nodeDomain,
-                    hintText: 'edge.yourname.workers.dev / node.example.com',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _existingUuidCtrl,
-                  autocorrect: false,
-                  decoration: InputDecoration(
-                    labelText: s.uuidLabel,
-                    hintText: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(s.enableTls),
-                  subtitle: Text(s.tlsSub),
-                  value: _existingTls,
-                  onChanged: (v) => setState(() => _existingTls = v),
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: () {
-                    final h = _existingHostCtrl.text.trim();
-                    final u = _existingUuidCtrl.text.trim();
-                    if (h.isEmpty || u.isEmpty) return;
-                    vm.connectExistingNode(host: h, uuid: u, tls: _existingTls);
-                    vm.setTab(0);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(s.t('已接入节点：$h', 'Connected: $h')),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  },
-                  icon: const Icon(AppIcons.done, size: 18),
-                  label: Text(s.importBtn),
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                ),
-              ],
-            ),
-          )
-        else ...[
+        if (activeAcc == null) ...[
+          // ── 纯新用户 / 未连接账号态 ──
           GlassCard(
             radius: 16,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
@@ -173,17 +385,21 @@ class _DeployTabState extends State<DeployTab> {
             ),
           ),
           const SizedBox(height: 14),
-
           GlassCard(
             padding: const EdgeInsets.all(22),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  s.step1Connect,
+                  s.addAccountTitle,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  s.addAccountSub,
+                  style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant, height: 1.45),
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -195,9 +411,7 @@ class _DeployTabState extends State<DeployTab> {
                     hintText: s.tokenHint,
                     suffixIcon: IconButton(
                       icon: Icon(
-                        _obscureToken
-                            ? AppIcons.showSecret
-                            : AppIcons.hideSecret,
+                        _obscureToken ? AppIcons.showSecret : AppIcons.hideSecret,
                       ),
                       onPressed: () => setState(() => _obscureToken = !_obscureToken),
                     ),
@@ -227,10 +441,17 @@ class _DeployTabState extends State<DeployTab> {
                 FilledButton.icon(
                   onPressed: vm.isInspecting
                       ? null
-                      : () {
-                          vm.apiToken = _tokenCtrl.text.trim();
-                          vm.manualAccountId = _accountIdCtrl.text.trim();
-                          vm.inspectAccount();
+                      : () async {
+                          final res = await vm.addOrUpdateCfAccount(
+                            _tokenCtrl.text,
+                            manualAccountId: _accountIdCtrl.text,
+                          );
+                          if (!context.mounted) return;
+                          if (res.ok) {
+                            _tokenCtrl.clear();
+                            _accountIdCtrl.clear();
+                            _toast(context, res.message);
+                          }
                         },
                   icon: vm.isInspecting
                       ? SizedBox(
@@ -242,185 +463,923 @@ class _DeployTabState extends State<DeployTab> {
                           ),
                         )
                       : const Icon(AppIcons.cloud, size: 18),
-                  label: Text(vm.isInspecting ? s.readingAccount : s.readAccount),
+                  label: Text(vm.isInspecting ? s.readingAccount : s.connectAccountBtn),
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                 ),
               ],
             ),
           ),
+        ] else ...[
+          // ── 已连接账号态：多账号切换卡 + MistPort 节点管理 / 新建与原地修改 ──
+          _buildAccountsCard(context, activeAcc),
+          const SizedBox(height: 14),
+          if (vm.showWorkerEditor)
+            _buildWorkerEditorCard(context, activeAcc)
+          else
+            _buildWorkersListCard(context, activeAcc),
+        ],
 
-          if (vm.accounts.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            GlassCard(
-              padding: const EdgeInsets.all(22),
+        // ── 底部极低调入口：照顾无 CF Token、他人分享节点的用户（只读接入，不能改删） ──
+        const SizedBox(height: 14),
+        Center(
+          child: TextButton(
+            onPressed: () => _showManualImportDialog(context),
+            style: TextButton.styleFrom(
+              foregroundColor: cs.onSurfaceVariant,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  s.manualImportFooter,
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                const SizedBox(width: 2),
+                const Icon(AppIcons.disclosure, size: 15),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAccountsCard(BuildContext context, SavedCfAccount activeAcc) {
+    final vm = widget.vm;
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final s = vm.s;
+
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? MistPalette.tileBlueBgDark
+                      : MistPalette.tileBlueBgLight,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(
+                  AppIcons.cloud,
+                  size: 16,
+                  color: isDark
+                      ? MistPalette.tileBlueFgDark
+                      : MistPalette.tileBlueFgLight,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                s.cfAccountsTitle,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const Spacer(),
+              IconButton(
+                tooltip: s.tokenGuideBanner,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  AppIcons.tip,
+                  size: 18,
+                  color: isDark ? MistPalette.warnDark : MistPalette.warnLight,
+                ),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => TokenGuidePage(s: s)),
+                ),
+              ),
+              const SizedBox(width: 4),
+              OutlinedButton.icon(
+                onPressed: () => _showAddAccountDialog(context),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(AppIcons.add, size: 16),
+                label: Text(
+                  s.addAccountBtn,
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < vm.savedAccounts.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  _AccountChip(
+                    account: vm.savedAccounts[i],
+                    selected: vm.savedAccounts[i].accountId == activeAcc.accountId,
+                    onTap: () => vm.selectSavedAccount(vm.savedAccounts[i].accountId),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  activeAcc.workersSubdomain.isNotEmpty
+                      ? '${activeAcc.workersSubdomain}.workers.dev · ${activeAcc.zones.length} ${s.t("个托管域名", "zone(s)")}'
+                      : '${activeAcc.zones.length} ${s.t("个托管域名", "zone(s)")}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                ),
+              ),
+              TextButton(
+                onPressed: () => _confirmRemoveAccount(context, activeAcc),
+                style: TextButton.styleFrom(
+                  foregroundColor: cs.onSurfaceVariant,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  s.removeAccountBtn,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWorkersListCard(BuildContext context, SavedCfAccount activeAcc) {
+    final vm = widget.vm;
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final okColor = isDark ? MistPalette.okDark : MistPalette.okLight;
+    final s = vm.s;
+    final workers = activeAcc.workers;
+
+    return GlassCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? MistPalette.tileGreenBgDark
+                      : MistPalette.tileGreenBgLight,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(
+                  AppIcons.workspace,
+                  size: 17,
+                  color: isDark
+                      ? MistPalette.tileGreenFgDark
+                      : MistPalette.tileGreenFgLight,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                s.myWorkersTitle,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: cs.secondary.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${workers.length}',
+                  style: TextStyle(
+                    color: cs.secondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+              const Spacer(),
+              IconButton(
+                tooltip: s.t('刷新节点列表', 'Refresh Workers'),
+                visualDensity: VisualDensity.compact,
+                onPressed: vm.isLoadingWorkers
+                    ? null
+                    : () => vm.refreshAccountWorkers(),
+                icon: vm.isLoadingWorkers
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(AppIcons.refresh, size: 19),
+              ),
+              const SizedBox(width: 4),
+              FilledButton.icon(
+                onPressed: vm.startCreateWorker,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(AppIcons.add, size: 16),
+                label: Text(
+                  s.newWorkerBtn,
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          if (vm.workersError != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: cs.errorContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                vm.workersError!,
+                style: TextStyle(color: cs.onErrorContainer, fontSize: 12.5),
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          if (vm.isLoadingWorkers && workers.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Column(
+                children: [
+                  const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2.2),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    s.loadingWorkers,
+                    style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            )
+          else if (workers.isEmpty)
+            Container(
+              padding: const EdgeInsets.fromLTRB(18, 24, 18, 22),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF23262C) : const Color(0xFFF6F7F9),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.07)
+                      : const Color(0xFFECEDF0),
+                  width: 0.6,
+                ),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    s.step2Params,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    s.emptyWorkersTitle,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                   ),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: acc?.id,
-                    decoration: InputDecoration(labelText: s.cfAccount),
-                    items: [
-                      for (final a in vm.accounts)
-                        DropdownMenuItem(
-                          value: a.id,
-                          child: Text(
-                            a.workersSubdomain.isNotEmpty
-                                ? '${a.name} (${a.workersSubdomain}.workers.dev)'
-                                : a.name,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) vm.selectAccount(v);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _scriptCtrl,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      labelText: s.workerName,
-                      helperText: s.workerNameHelp,
-                    ),
-                    onChanged: (v) => vm.scriptName = v.trim(),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _uuidCtrl,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      labelText: s.uuidLabel,
-                      suffixIcon: IconButton(
-                        icon: const Icon(AppIcons.refresh, size: 19),
-                        onPressed: () {
-                          vm.regenerateUuid();
-                          _uuidCtrl.text = vm.userUuid;
-                        },
-                      ),
-                    ),
-                    onChanged: (v) => vm.userUuid = v.trim(),
-                  ),
-                  const SizedBox(height: 14),
-                  _CapsuleSwitch(
-                    index: vm.domainMode == DomainMode.custom ? 0 : 1,
-                    labels: [s.customDomainMode, s.freeWorkersMode],
-                    onChanged: (i) => vm.setDomainMode(
-                      i == 0 ? DomainMode.custom : DomainMode.workersDev,
-                    ),
-                  ),
-                  if (vm.domainMode == DomainMode.custom && zones.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _prefixCtrl,
-                            autocorrect: false,
-                            decoration: InputDecoration(labelText: s.subPrefix),
-                            onChanged: (v) {
-                              vm.subdomainPrefix = v.trim();
-                              setState(() {});
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: DropdownButtonFormField<String>(
-                            initialValue: vm.currentZone?.id,
-                            decoration: InputDecoration(labelText: s.rootZone),
-                            items: [
-                              for (final z in zones)
-                                DropdownMenuItem(value: z.id, child: Text(z.name)),
-                            ],
-                            onChanged: vm.setZone,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(s.enableTls),
-                    subtitle: Text(s.tlsSub),
-                    value: vm.useTls,
-                    onChanged: vm.setUseTls,
-                  ),
                   const SizedBox(height: 6),
-                  TextField(
-                    controller: _proxyIpCtrl,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      labelText: s.proxyIpLabel,
-                      hintText: s.proxyIpHint,
+                  Text(
+                    s.emptyWorkersSub,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: cs.onSurfaceVariant,
+                      height: 1.5,
                     ),
-                    onChanged: (v) => vm.proxyIp = v.trim(),
                   ),
-                  if (vm.deployError != null) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: cs.errorContainer,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        vm.deployError!,
-                        style: TextStyle(color: cs.onErrorContainer, fontSize: 13),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
                   FilledButton.icon(
-                    onPressed: vm.isDeploying
-                        ? null
-                        : () async {
-                            vm.apiToken = _tokenCtrl.text.trim();
-                            vm.scriptName = _scriptCtrl.text.trim();
-                            vm.userUuid = _uuidCtrl.text.trim();
-                            vm.subdomainPrefix = _prefixCtrl.text.trim();
-                            vm.proxyIp = _proxyIpCtrl.text.trim();
-                            final ok = await vm.deploy();
-                            if (ok && context.mounted) {
-                              vm.setTab(0);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    s.t('部署成功！节点：${vm.activeHost}', 'Deployed: ${vm.activeHost}'),
-                                  ),
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
-                            }
-                          },
-                    icon: vm.isDeploying
-                        ? SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: cs.onPrimary,
-                            ),
-                          )
-                        : const Icon(AppIcons.uploadToHost, size: 18),
-                    label: Text(vm.isDeploying ? s.deploying : s.deployNow),
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    onPressed: vm.startCreateWorker,
+                    icon: const Icon(AppIcons.uploadToHost, size: 17),
+                    label: Text(s.createFirstWorkerBtn),
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
                   ),
                 ],
               ),
+            )
+          else
+            for (var i = 0; i < workers.length; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              _WorkerRowCard(
+                item: workers[i],
+                isActive: _isCurrentActiveWorker(vm, workers[i]),
+                isDeleting: vm.deletingWorkerName == workers[i].scriptName,
+                okColor: okColor,
+                s: s,
+                onUse: () {
+                  vm.useWorker(workers[i]);
+                  _toast(
+                    context,
+                    s.t('已切换节点：${workers[i].preferredHost}', 'Switched to ${workers[i].preferredHost}'),
+                  );
+                },
+                onEdit: () => vm.startEditWorker(workers[i]),
+                onDelete: () => _confirmDeleteWorker(context, workers[i]),
+              ),
+            ],
+        ],
+      ),
+    );
+  }
+
+  bool _isCurrentActiveWorker(AppViewModel vm, CfWorkerItem item) {
+    final cur = vm.activeHost?.toLowerCase();
+    if (cur == null || cur.isEmpty) return false;
+    if (item.workersDevHost.toLowerCase() == cur) return true;
+    return item.customDomains.any((d) => d.toLowerCase() == cur);
+  }
+
+  Widget _buildWorkerEditorCard(BuildContext context, SavedCfAccount activeAcc) {
+    final vm = widget.vm;
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final s = vm.s;
+    final zones = activeAcc.zones;
+    final isEditing = vm.editingWorkerName != null;
+
+    return GlassCard(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: vm.closeWorkerEditor,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(AppIcons.back, size: 18),
+                      const SizedBox(width: 4),
+                      Text(
+                        s.backToWorkers,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            isEditing ? s.editWorkerHeader(vm.editingWorkerName!) : s.createWorkerHeader,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _scriptCtrl,
+            enabled: !isEditing,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: s.workerName,
+              helperText: isEditing ? s.workerNameReadOnlyHelp : s.workerNameHelp,
+              helperMaxLines: 2,
+            ),
+            onChanged: (v) => vm.scriptName = v.trim(),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _uuidCtrl,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: s.uuidLabel,
+              suffixIcon: IconButton(
+                icon: const Icon(AppIcons.refresh, size: 19),
+                onPressed: () {
+                  vm.regenerateUuid();
+                  _uuidCtrl.text = vm.userUuid;
+                },
+              ),
+            ),
+            onChanged: (v) => vm.userUuid = v.trim(),
+          ),
+          const SizedBox(height: 14),
+          _CapsuleSwitch(
+            index: vm.domainMode == DomainMode.custom ? 0 : 1,
+            labels: [s.customDomainMode, s.freeWorkersMode],
+            onChanged: (i) => vm.setDomainMode(
+              i == 0 ? DomainMode.custom : DomainMode.workersDev,
+            ),
+          ),
+          if (vm.domainMode == DomainMode.custom) ...[
+            const SizedBox(height: 12),
+            if (zones.isNotEmpty) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _prefixCtrl,
+                      autocorrect: false,
+                      decoration: InputDecoration(labelText: s.subPrefix),
+                      onChanged: (v) {
+                        vm.subdomainPrefix = v.trim();
+                        setState(() {});
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: vm.currentZone?.id,
+                      decoration: InputDecoration(labelText: s.rootZone),
+                      items: [
+                        for (final z in zones)
+                          DropdownMenuItem(value: z.id, child: Text(z.name)),
+                      ],
+                      onChanged: vm.setZone,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => CustomDomainGuidePage(s: s),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                  child: Row(
+                    children: [
+                      Icon(
+                        AppIcons.tip,
+                        size: 15,
+                        color: isDark ? MistPalette.warnDark : MistPalette.warnLight,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          s.customDomainGuideLink,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: cs.onSurfaceVariant,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        AppIcons.disclosure,
+                        size: 16,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ] else
+              Material(
+                color: cs.surfaceContainerLow,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: cs.outlineVariant.withValues(alpha: 0.7),
+                    width: 0.75,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => CustomDomainGuidePage(s: s),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    child: Row(
+                      children: [
+                        Icon(
+                          AppIcons.tip,
+                          size: 18,
+                          color: isDark ? MistPalette.warnDark : MistPalette.warnLight,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.noZonesTitle,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                s.noZonesSub,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          AppIcons.disclosure,
+                          size: 18,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(s.enableTls),
+            subtitle: Text(s.tlsSub),
+            value: vm.useTls,
+            onChanged: vm.setUseTls,
+          ),
+          const SizedBox(height: 4),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(s.proxyFallbackTitle),
+            subtitle: Text(s.proxyFallbackSub),
+            value: vm.enableProxyFallback,
+            onChanged: vm.setEnableProxyFallback,
+          ),
+          if (vm.enableProxyFallback) ...[
+            const SizedBox(height: 6),
+            _CapsuleSwitch(
+              index: vm.useCustomProxyIp ? 1 : 0,
+              labels: [s.proxyBuiltInMode, s.proxyCustomMode],
+              onChanged: (i) => vm.setUseCustomProxyIp(i == 1),
+            ),
+            const SizedBox(height: 10),
+            if (!vm.useCustomProxyIp)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: cs.outlineVariant.withValues(alpha: 0.7),
+                    width: 0.75,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      AppIcons.verified,
+                      size: 16,
+                      color: isDark ? MistPalette.okDark : MistPalette.okLight,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.proxyBuiltInHint,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.45,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              TextField(
+                controller: _proxyIpCtrl,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: s.proxyIpLabel,
+                  hintText: s.proxyIpHint,
+                  helperText: s.proxyCustomHelper,
+                  helperMaxLines: 2,
+                ),
+                onChanged: (v) => vm.proxyIp = v.trim(),
+              ),
+          ],
+          if (vm.deployError != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: cs.errorContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                vm.deployError!,
+                style: TextStyle(color: cs.onErrorContainer, fontSize: 13),
+              ),
             ),
           ],
+          const SizedBox(height: 18),
+          FilledButton.icon(
+            onPressed: vm.isDeploying
+                ? null
+                : () async {
+                    vm.scriptName = _scriptCtrl.text.trim();
+                    vm.userUuid = _uuidCtrl.text.trim();
+                    vm.subdomainPrefix = _prefixCtrl.text.trim();
+                    vm.proxyIp = _proxyIpCtrl.text.trim();
+                    final ok = await vm.deploy();
+                    if (ok && context.mounted) {
+                      vm.setTab(0);
+                      _toast(
+                        context,
+                        isEditing
+                            ? s.t('已更新节点：${vm.activeHost}', 'Updated: ${vm.activeHost}')
+                            : s.t('部署成功！节点：${vm.activeHost}', 'Deployed: ${vm.activeHost}'),
+                      );
+                    }
+                  },
+            icon: vm.isDeploying
+                ? SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: cs.onPrimary,
+                    ),
+                  )
+                : const Icon(AppIcons.uploadToHost, size: 18),
+            label: Text(
+              vm.isDeploying
+                  ? s.deploying
+                  : (isEditing ? s.updateWorkerNow : s.deployNow),
+            ),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          ),
         ],
-      ],
+      ),
+    );
+  }
+}
+
+class _AccountChip extends StatelessWidget {
+  const _AccountChip({
+    required this.account,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SavedCfAccount account;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final shortName = account.accountName.replaceAll("'s Account", '');
+    return Material(
+      color: selected
+          ? cs.primary
+          : (isDark ? const Color(0xFF282C34) : const Color(0xFFF3F4F6)),
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: selected
+              ? cs.primary
+              : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE5E7EB)),
+          width: 0.8,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                shortName,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? cs.onPrimary : cs.onSurface,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? cs.onPrimary.withValues(alpha: 0.18)
+                      : cs.onSurface.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${account.workers.length}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: 'monospace',
+                    color: selected ? cs.onPrimary : cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkerRowCard extends StatelessWidget {
+  const _WorkerRowCard({
+    required this.item,
+    required this.isActive,
+    required this.isDeleting,
+    required this.okColor,
+    required this.s,
+    required this.onUse,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final CfWorkerItem item;
+  final bool isActive;
+  final bool isDeleting;
+  final Color okColor;
+  final dynamic s;
+  final VoidCallback onUse;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF23262C) : const Color(0xFFF4F4F6),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isActive
+              ? okColor.withValues(alpha: 0.5)
+              : (isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : const Color(0xFFECEDF0)),
+          width: isActive ? 1.0 : 0.6,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: isActive ? okColor : cs.outline,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      item.scriptName,
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+                    ),
+                    if (isActive)
+                      _MiniTag(text: s.workerInUse as String, color: okColor),
+                    _MiniTag(
+                      text: item.useTls ? '443 TLS' : '80 HTTP',
+                      color: cs.secondary,
+                    ),
+                    _MiniTag(
+                      text: (item.hasProxyFallback
+                          ? s.proxyOnBadge
+                          : s.proxyOffBadge) as String,
+                      color: item.hasProxyFallback ? okColor : cs.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const SizedBox(width: 17),
+              Expanded(
+                child: Text(
+                  item.preferredHost.isNotEmpty ? item.preferredHost : item.uuid,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              if (!isActive && item.preferredHost.isNotEmpty)
+                TextButton(
+                  onPressed: onUse,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    s.useThisWorker as String,
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              IconButton(
+                tooltip: s.editWorkerTip as String,
+                icon: Icon(AppIcons.edit, size: 17, color: cs.onSurfaceVariant),
+                visualDensity: VisualDensity.compact,
+                onPressed: isDeleting ? null : onEdit,
+              ),
+              IconButton(
+                tooltip: s.deleteWorkerTip as String,
+                icon: isDeleting
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(AppIcons.delete, size: 17, color: cs.error),
+                visualDensity: VisualDensity.compact,
+                onPressed: isDeleting ? null : onDelete,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniTag extends StatelessWidget {
+  const _MiniTag({required this.text, required this.color});
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 }

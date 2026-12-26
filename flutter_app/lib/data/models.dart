@@ -6,6 +6,118 @@ class CfZone {
 
   final String id;
   final String name;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+
+  factory CfZone.fromJson(Map<String, dynamic> json) => CfZone(
+        id: (json['id'] ?? '').toString(),
+        name: (json['name'] ?? '').toString(),
+      );
+}
+
+class CfWorkerItem {
+  const CfWorkerItem({
+    required this.scriptName,
+    required this.uuid,
+    this.proxyIp = '',
+    this.customDomains = const [],
+    this.workersDevHost = '',
+    this.modifiedOn = '',
+  });
+
+  final String scriptName;
+  final String uuid;
+  final String proxyIp;
+  final List<String> customDomains;
+  final String workersDevHost;
+  final String modifiedOn;
+
+  String get preferredHost =>
+      customDomains.isNotEmpty ? customDomains.first : workersDevHost;
+
+  bool get useTls => customDomains.isNotEmpty;
+
+  bool get hasProxyFallback => proxyIp.trim().isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'scriptName': scriptName,
+        'uuid': uuid,
+        'proxyIp': proxyIp,
+        'customDomains': customDomains,
+        'workersDevHost': workersDevHost,
+        'modifiedOn': modifiedOn,
+      };
+
+  factory CfWorkerItem.fromJson(Map<String, dynamic> json) => CfWorkerItem(
+        scriptName: (json['scriptName'] ?? json['script_name'] ?? '').toString(),
+        uuid: (json['uuid'] ?? '').toString(),
+        proxyIp: (json['proxyIp'] ?? json['proxy_ip'] ?? '').toString(),
+        customDomains: [
+          for (final d in (json['customDomains'] ?? json['custom_domains'] ?? const []) as List)
+            d.toString(),
+        ],
+        workersDevHost:
+            (json['workersDevHost'] ?? json['workers_dev_host'] ?? '').toString(),
+        modifiedOn: (json['modifiedOn'] ?? json['modified_on'] ?? '').toString(),
+      );
+}
+
+class SavedCfAccount {
+  const SavedCfAccount({
+    required this.accountId,
+    required this.accountName,
+    required this.apiToken,
+    this.workersSubdomain = '',
+    this.zones = const [],
+    this.workers = const [],
+  });
+
+  final String accountId;
+  final String accountName;
+  final String apiToken;
+  final String workersSubdomain;
+  final List<CfZone> zones;
+  final List<CfWorkerItem> workers;
+
+  SavedCfAccount copyWith({
+    String? accountName,
+    String? apiToken,
+    String? workersSubdomain,
+    List<CfZone>? zones,
+    List<CfWorkerItem>? workers,
+  }) =>
+      SavedCfAccount(
+        accountId: accountId,
+        accountName: accountName ?? this.accountName,
+        apiToken: apiToken ?? this.apiToken,
+        workersSubdomain: workersSubdomain ?? this.workersSubdomain,
+        zones: zones ?? this.zones,
+        workers: workers ?? this.workers,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'accountId': accountId,
+        'accountName': accountName,
+        'apiToken': apiToken,
+        'workersSubdomain': workersSubdomain,
+        'zones': [for (final z in zones) z.toJson()],
+        'workers': [for (final w in workers) w.toJson()],
+      };
+
+  factory SavedCfAccount.fromJson(Map<String, dynamic> json) => SavedCfAccount(
+        accountId: (json['accountId'] ?? '').toString(),
+        accountName: (json['accountName'] ?? '').toString(),
+        apiToken: (json['apiToken'] ?? '').toString(),
+        workersSubdomain: (json['workersSubdomain'] ?? '').toString(),
+        zones: [
+          for (final z in (json['zones'] as List?) ?? const [])
+            if (z is Map<String, dynamic>) CfZone.fromJson(z),
+        ],
+        workers: [
+          for (final w in (json['workers'] as List?) ?? const [])
+            if (w is Map<String, dynamic>) CfWorkerItem.fromJson(w),
+        ],
+      );
 }
 
 class CfAccount {

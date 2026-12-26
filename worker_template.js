@@ -107,6 +107,13 @@ async function openTcpRelay(
   ackHeader,
   relayHost
 ) {
+  const relayList = relayHost
+    ? relayHost
+        .split(/[\s,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
   async function connectAndSend(hostname, port) {
     const tcpSocket = connect({ hostname, port });
     remoteHolder.socket = tcpSocket;
@@ -118,19 +125,39 @@ async function openTcpRelay(
     return tcpSocket;
   }
 
-  async function retryWithFallback() {
-    if (!relayHost) {
+  async function retryAt(index) {
+    if (index >= relayList.length) {
       safeClose(serverSocket);
       return;
     }
-    const { host, port } = parseHostPort(relayHost, targetPort);
-    const tcpSocket = await connectAndSend(host, port);
-    tcpSocket.closed.catch(() => {}).finally(() => safeClose(serverSocket));
-    pumpRemoteToWs(tcpSocket, serverSocket, ackHeader, null);
+    const nextRetry = index + 1 < relayList.length ? () => retryAt(index + 1) : null;
+    try {
+      const { host, port } = parseHostPort(relayList[index], targetPort);
+      const tcpSocket = await connectAndSend(host, port);
+      if (!nextRetry) {
+        tcpSocket.closed.catch(() => {}).finally(() => safeClose(serverSocket));
+      }
+      await pumpRemoteToWs(tcpSocket, serverSocket, ackHeader, nextRetry);
+    } catch {
+      if (nextRetry) {
+        await nextRetry();
+      } else {
+        safeClose(serverSocket);
+      }
+    }
   }
 
-  const tcpSocket = await connectAndSend(targetHost, targetPort);
-  pumpRemoteToWs(tcpSocket, serverSocket, ackHeader, retryWithFallback);
+  const firstRetry = relayList.length > 0 ? () => retryAt(0) : null;
+  try {
+    const tcpSocket = await connectAndSend(targetHost, targetPort);
+    await pumpRemoteToWs(tcpSocket, serverSocket, ackHeader, firstRetry);
+  } catch {
+    if (firstRetry) {
+      await firstRetry();
+    } else {
+      safeClose(serverSocket);
+    }
+  }
 }
 
 async function pumpRemoteToWs(remoteSocket, serverSocket, ackHeader, retry) {
@@ -159,11 +186,17 @@ async function pumpRemoteToWs(remoteSocket, serverSocket, ackHeader, retry) {
       })
     )
     .catch(() => {
-      safeClose(serverSocket);
+      if (!retry) {
+        safeClose(serverSocket);
+      }
     });
 
   if (!receivedAny && retry) {
     await retry();
+    return;
+  }
+  if (!receivedAny) {
+    safeClose(serverSocket);
   }
 }
 

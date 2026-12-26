@@ -138,6 +138,45 @@ class CloudflareApiService {
     }
   }
 
+  /// 全新 Cloudflare 账号尚未开通 workers.dev 子域名时，尝试通过官方 API 自动初始化。
+  Future<String> _ensureWorkersSubdomain(
+    String apiToken,
+    String accountId, {
+    String existingSubdomain = '',
+  }) async {
+    var sub = existingSubdomain.trim();
+    if (sub.isNotEmpty) return sub;
+
+    sub = await getWorkersSubdomain(apiToken, accountId);
+    if (sub.isNotEmpty) return sub;
+
+    final accPrefix = accountId
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final shortId = accPrefix.length >= 8 ? accPrefix.substring(0, 8) : accPrefix;
+    final candidates = <String>[
+      if (shortId.isNotEmpty) 'mp-$shortId',
+      'mp-${generateUuidV4().replaceAll('-', '').substring(0, 10)}',
+    ];
+
+    for (final candidate in candidates) {
+      try {
+        final data = await _request(
+          apiToken,
+          'PUT',
+          '/accounts/$accountId/workers/subdomain',
+          jsonBody: {'subdomain': candidate},
+        );
+        final res = data['result'] as Map<String, dynamic>?;
+        final created = (res?['subdomain'] ?? '').toString().trim();
+        if (created.isNotEmpty) return created;
+      } catch (_) {
+        // 可能重名或账号需先在后台激活，继续尝试下一个候选或走回退查询
+      }
+    }
+    return getWorkersSubdomain(apiToken, accountId);
+  }
+
   Future<List<CfZone>> listZones(String apiToken, String accountId) async {
     try {
       final q = Uri(queryParameters: {
@@ -156,6 +195,127 @@ class CloudflareApiService {
     }
   }
 
+  static final _uuidRegex = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
+  static const _excludedBindingNames = {
+    'SESSION_SECRET',
+    'PRESETS_KV',
+    'ADMIN_SECRET',
+    'GITHUB_CLIENT_ID',
+  };
+
+  /// 拉取账号下由 MistPort 部署（或兼容带标准 UUID 变量）的节点 Worker，自动屏蔽其他业务 Worker 防误删。
+  Future<List<CfWorkerItem>> listMistPortWorkers(
+    String apiToken,
+    String accountId, {
+    String workersSubdomain = '',
+  }) async {
+    final scriptsResp = await _request(
+      apiToken,
+      'GET',
+      '/accounts/$accountId/workers/scripts',
+    );
+    final rawScripts = (scriptsResp['result'] as List?) ?? const [];
+    if (rawScripts.isEmpty) return const [];
+
+    // 拉取自定义域名映射：service -> [hostname]
+    final domainsByService = <String, List<String>>{};
+    try {
+      final domResp = await _request(
+        apiToken,
+        'GET',
+        '/accounts/$accountId/workers/domains',
+      );
+      for (final item in (domResp['result'] as List?) ?? const []) {
+        if (item is! Map<String, dynamic>) continue;
+        final svc = (item['service'] ?? '').toString();
+        final host = (item['hostname'] ?? '').toString();
+        if (svc.isNotEmpty && host.isNotEmpty) {
+          domainsByService.putIfAbsent(svc, () => []).add(host);
+        }
+      }
+    } catch (_) {
+      // 无域名权限或未绑定自定义域时忽略
+    }
+
+    var sub = workersSubdomain.trim();
+    if (sub.isEmpty) {
+      sub = await getWorkersSubdomain(apiToken, accountId);
+    }
+
+    final limited = rawScripts.take(25).toList();
+    final items = await Future.wait(
+      limited.map((raw) async {
+        if (raw is! Map<String, dynamic>) return null;
+        final name = (raw['id'] ?? '').toString().trim();
+        if (name.isEmpty) return null;
+        final modifiedOn = (raw['modified_on'] ?? '').toString();
+        try {
+          final settingsResp = await _request(
+            apiToken,
+            'GET',
+            '/accounts/$accountId/workers/scripts/$name/settings',
+          );
+          final res = settingsResp['result'] as Map<String, dynamic>?;
+          final bindings = (res?['bindings'] as List?) ?? const [];
+
+          var hasMistPortTag = false;
+          var uuidVal = '';
+          var proxyIpVal = '';
+          for (final b in bindings) {
+            if (b is! Map<String, dynamic>) continue;
+            final bName = (b['name'] ?? '').toString();
+            if (_excludedBindingNames.contains(bName)) {
+              return null;
+            }
+            if (b['type'] == 'plain_text') {
+              final text = (b['text'] ?? '').toString().trim();
+              if (bName == 'MISTPORT' && text == '1') {
+                hasMistPortTag = true;
+              } else if (bName == 'UUID') {
+                uuidVal = text.toLowerCase();
+              } else if (bName == 'PROXYIP') {
+                proxyIpVal = text;
+              }
+            }
+          }
+
+          final isNode = hasMistPortTag || _uuidRegex.hasMatch(uuidVal);
+          if (!isNode || uuidVal.isEmpty) return null;
+
+          return CfWorkerItem(
+            scriptName: name,
+            uuid: uuidVal,
+            proxyIp: proxyIpVal,
+            customDomains: domainsByService[name] ?? const [],
+            workersDevHost: sub.isNotEmpty ? '$name.$sub.workers.dev' : '',
+            modifiedOn: modifiedOn,
+          );
+        } catch (_) {
+          return null;
+        }
+      }),
+    );
+
+    final result = items.whereType<CfWorkerItem>().toList();
+    result.sort((a, b) => b.modifiedOn.compareTo(a.modifiedOn));
+    return result;
+  }
+
+  Future<void> deleteWorker(
+    String apiToken,
+    String accountId,
+    String scriptName,
+  ) async {
+    await _request(
+      apiToken,
+      'DELETE',
+      '/accounts/$accountId/workers/scripts/$scriptName',
+    );
+  }
+
   Future<String> deployAndBind({
     required String apiToken,
     required String accountId,
@@ -169,6 +329,7 @@ class CloudflareApiService {
     required String existingSubdomain,
   }) async {
     final bindings = <Map<String, String>>[
+      {'type': 'plain_text', 'name': 'MISTPORT', 'text': '1'},
       {'type': 'plain_text', 'name': 'UUID', 'text': userUuid},
       if (proxyIp.trim().isNotEmpty)
         {'type': 'plain_text', 'name': 'PROXYIP', 'text': proxyIp.trim()},
@@ -217,21 +378,22 @@ class CloudflareApiService {
       return customHostname;
     }
 
+    final sub = await _ensureWorkersSubdomain(
+      apiToken,
+      accountId,
+      existingSubdomain: existingSubdomain,
+    );
+    if (sub.isEmpty) {
+      throw const CloudflareApiException(
+        'Worker 已上传，但账号尚未初始化 workers.dev 子域名。请先登录 Cloudflare 后台点开一次左侧「Workers 和 Pages」页面完成自动初始化，再回来重试，或改用自定义域名。',
+      );
+    }
     await _request(
       apiToken,
       'POST',
       '/accounts/$accountId/workers/scripts/$scriptName/subdomain',
       jsonBody: {'enabled': true},
     );
-    var sub = existingSubdomain;
-    if (sub.isEmpty) {
-      sub = await getWorkersSubdomain(apiToken, accountId);
-    }
-    if (sub.isEmpty) {
-      throw const CloudflareApiException(
-        'Worker 已上传，但尚未初始化 workers.dev 子域名。请先在 Cloudflare 后台 Workers 页面点一次初始化，或改用自定义域名。',
-      );
-    }
     return '$scriptName.$sub.workers.dev';
   }
 }

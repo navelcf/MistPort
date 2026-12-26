@@ -76,21 +76,37 @@ class AppViewModel extends ChangeNotifier {
   DateTime? _pollDeadline;
   VoidCallback? _onStarUnlocked;
 
-  // Cloudflare 连接与部署参数
-  String apiToken = '';
-  String manualAccountId = '';
+  // Cloudflare 多账号与节点 Worker 管理状态
+  List<SavedCfAccount> savedAccounts = const [];
+  String? selectedAccountId;
   bool isInspecting = false;
   String? inspectError;
-  List<CfAccount> accounts = const [];
+  bool isLoadingWorkers = false;
+  String? workersError;
+  String? deletingWorkerName;
 
-  String? selectedAccountId;
+  /// 新建 / 原地修改 Worker 表单状态
+  bool showWorkerEditor = false;
+  String? editingWorkerName; // 非空 = 原地修改已有 Worker；null = 新建 Worker
+
+  /// 实测活跃的多地区非 CF 公益反代兜底池（仅在直连同套 CF 站点被拒时按顺序自动轮换回落）。
+  static const defaultProxyFallbackPool =
+      'bpb.yousef.isegaro.com,ProxyIP.SG.CMLiussss.net,ProxyIP.US.CMLiussss.net,ProxyIP.JP.CMLiussss.net';
+
   String scriptName = 'edge';
   late String userUuid;
   DomainMode domainMode = DomainMode.workersDev;
   String? selectedZoneId;
   String subdomainPrefix = 'node';
   bool useTls = false;
+  bool enableProxyFallback = true;
+  bool useCustomProxyIp = false;
   String proxyIp = '';
+
+  String get effectiveProxyIp {
+    if (!enableProxyFallback) return '';
+    return useCustomProxyIp ? proxyIp.trim() : defaultProxyFallbackPool;
+  }
 
   bool isDeploying = false;
   String? deployError;
@@ -114,16 +130,16 @@ class AppViewModel extends ChangeNotifier {
 
   bool get isDeployed => activeHost != null && deployResult != null;
 
-  CfAccount? get currentAccount {
-    if (accounts.isEmpty) return null;
-    return accounts.firstWhere(
-      (a) => a.id == selectedAccountId,
-      orElse: () => accounts.first,
+  SavedCfAccount? get currentSavedAccount {
+    if (savedAccounts.isEmpty) return null;
+    return savedAccounts.firstWhere(
+      (a) => a.accountId == selectedAccountId,
+      orElse: () => savedAccounts.first,
     );
   }
 
   CfZone? get currentZone {
-    final zones = currentAccount?.zones ?? const [];
+    final zones = currentSavedAccount?.zones ?? const [];
     if (zones.isEmpty) return null;
     return zones.firstWhere(
       (z) => z.id == selectedZoneId,
@@ -224,7 +240,24 @@ class AppViewModel extends ChangeNotifier {
     final data = await _cache.read();
     if (data.isEmpty) return;
 
-    // 1. 恢复上次部署/导入的主力节点与加密模式（绝不持久化 CF API Token）
+    // 0. 恢复已保存的多 Cloudflare 账号（仅存于本机应用私有目录）
+    final rawSavedAccs = (data['saved_accounts'] as List?) ?? const [];
+    if (rawSavedAccs.isNotEmpty) {
+      savedAccounts = [
+        for (final item in rawSavedAccs)
+          if (item is Map<String, dynamic>) SavedCfAccount.fromJson(item),
+      ].where((a) => a.accountId.isNotEmpty && a.apiToken.isNotEmpty).toList();
+      final lastAccId = (data['active_account_id'] ?? '').toString();
+      if (savedAccounts.isNotEmpty) {
+        selectedAccountId = savedAccounts.any((a) => a.accountId == lastAccId)
+            ? lastAccId
+            : savedAccounts.first.accountId;
+        final zones = currentSavedAccount?.zones ?? const [];
+        selectedZoneId = zones.isNotEmpty ? zones.first.id : null;
+      }
+    }
+
+    // 1. 恢复上次部署/导入的主力节点与加密模式
     final savedHost = (data['active_host'] ?? '').toString().trim();
     final savedUuid = (data['active_uuid'] ?? '').toString().trim().toLowerCase();
     final savedTls = data['active_use_tls'] == true;
@@ -271,6 +304,11 @@ class AppViewModel extends ChangeNotifier {
     _rebuildDeployResult();
     notifyListeners();
 
+    // 启动静默刷新当前选中的 Cloudflare 账号节点列表（断网无感保留本地缓存）
+    if (currentSavedAccount != null) {
+      unawaited(refreshAccountWorkers(silent: true));
+    }
+
     // 启动静默保鲜：若已验证且距离上次拉取超过 30 分钟，后台刷新一次（失败无感保留缓存）
     if (isHubConfigured &&
         starUnlocked &&
@@ -293,6 +331,8 @@ class AppViewModel extends ChangeNotifier {
       'session_token': hubSessionToken,
       'cloud_updated_at': cloudUpdatedAt,
       'cloud_nodes': [for (final n in cachedCloudNodes) n.toJson()],
+      'saved_accounts': [for (final a in savedAccounts) a.toJson()],
+      'active_account_id': selectedAccountId ?? '',
       'active_host': activeHost ?? '',
       'active_uuid': activeUuid ?? '',
       'active_use_tls': activeUseTls,
@@ -666,9 +706,14 @@ class AppViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void selectAccount(String accountId) {
+  void selectSavedAccount(String accountId) {
+    if (!savedAccounts.any((a) => a.accountId == accountId)) return;
     selectedAccountId = accountId;
-    final zones = currentAccount?.zones ?? const [];
+    showWorkerEditor = false;
+    editingWorkerName = null;
+    deployError = null;
+    workersError = null;
+    final zones = currentSavedAccount?.zones ?? const [];
     selectedZoneId = zones.isNotEmpty ? zones.first.id : null;
     if (zones.isNotEmpty) {
       domainMode = DomainMode.custom;
@@ -678,6 +723,307 @@ class AppViewModel extends ChangeNotifier {
       useTls = false;
     }
     notifyListeners();
+    unawaited(_persistCache());
+    unawaited(refreshAccountWorkers());
+  }
+
+  /// 添加新的 Cloudflare API Token（自动按 accountId 去重：同账号提示不重复，不同账号分类管理）。
+  Future<({bool ok, bool duplicate, String message})> addOrUpdateCfAccount(
+    String rawToken, {
+    String manualAccountId = '',
+  }) async {
+    final token = rawToken.trim();
+    if (token.isEmpty) {
+      inspectError = s.t('请先粘贴你的 Cloudflare API Token', 'Please paste your Cloudflare API Token');
+      notifyListeners();
+      return (ok: false, duplicate: false, message: inspectError!);
+    }
+
+    isInspecting = true;
+    inspectError = null;
+    notifyListeners();
+
+    try {
+      final fetched = await _api.inspectAccounts(
+        token,
+        manualAccountId: manualAccountId.trim(),
+      );
+      if (fetched.isEmpty) {
+        inspectError = s.t('未查询到可用账号', 'No Cloudflare accounts found');
+        return (ok: false, duplicate: false, message: inspectError!);
+      }
+
+      final updatedList = [...savedAccounts];
+      var addedCount = 0;
+      var duplicateCount = 0;
+      String? targetAccId;
+
+      for (final acc in fetched) {
+        targetAccId ??= acc.id;
+        final existingIdx = updatedList.indexWhere((e) => e.accountId == acc.id);
+        if (existingIdx != -1) {
+          duplicateCount += 1;
+          updatedList[existingIdx] = updatedList[existingIdx].copyWith(
+            accountName: acc.name,
+            apiToken: token,
+            workersSubdomain: acc.workersSubdomain,
+            zones: acc.zones,
+          );
+        } else {
+          addedCount += 1;
+          updatedList.add(
+            SavedCfAccount(
+              accountId: acc.id,
+              accountName: acc.name,
+              apiToken: token,
+              workersSubdomain: acc.workersSubdomain,
+              zones: acc.zones,
+            ),
+          );
+        }
+      }
+
+      savedAccounts = updatedList;
+      if (targetAccId != null) {
+        selectedAccountId = targetAccId;
+        final zones = currentSavedAccount?.zones ?? const [];
+        selectedZoneId = zones.isNotEmpty ? zones.first.id : null;
+      }
+      showWorkerEditor = false;
+      editingWorkerName = null;
+      notifyListeners();
+
+      await refreshAccountWorkers(accountId: selectedAccountId);
+      await _persistCache();
+
+      if (addedCount == 0 && duplicateCount > 0) {
+        return (
+          ok: true,
+          duplicate: true,
+          message: s.t(
+            '该 Cloudflare 账号已存在（已自动更新 Token 并刷新节点列表）。',
+            'This Cloudflare account already exists (Token & workers refreshed).',
+          ),
+        );
+      }
+      return (
+        ok: true,
+        duplicate: false,
+        message: s.t(
+          '已成功添加 $addedCount 个 Cloudflare 账号！',
+          'Added $addedCount Cloudflare account(s)!',
+        ),
+      );
+    } catch (e) {
+      inspectError = e.toString();
+      return (ok: false, duplicate: false, message: inspectError!);
+    } finally {
+      isInspecting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> removeSavedAccount(String accountId) async {
+    savedAccounts = savedAccounts.where((a) => a.accountId != accountId).toList();
+    if (selectedAccountId == accountId) {
+      selectedAccountId = savedAccounts.isNotEmpty ? savedAccounts.first.accountId : null;
+      showWorkerEditor = false;
+      editingWorkerName = null;
+      final zones = currentSavedAccount?.zones ?? const [];
+      selectedZoneId = zones.isNotEmpty ? zones.first.id : null;
+    }
+    notifyListeners();
+    await _persistCache();
+  }
+
+  /// 拉取当前账号下属于 MistPort 的节点 Worker（自动屏蔽账号里其他用途的业务 Worker）。
+  Future<void> refreshAccountWorkers({
+    String? accountId,
+    bool silent = false,
+  }) async {
+    final targetId = accountId ?? selectedAccountId;
+    if (targetId == null) return;
+    final idx = savedAccounts.indexWhere((a) => a.accountId == targetId);
+    if (idx == -1) return;
+    final acc = savedAccounts[idx];
+
+    if (!silent) {
+      isLoadingWorkers = true;
+      workersError = null;
+      notifyListeners();
+    }
+
+    try {
+      final workers = await _api.listMistPortWorkers(
+        acc.apiToken,
+        acc.accountId,
+        workersSubdomain: acc.workersSubdomain,
+      );
+      final latestIdx = savedAccounts.indexWhere((a) => a.accountId == targetId);
+      if (latestIdx != -1) {
+        final copy = [...savedAccounts];
+        copy[latestIdx] = copy[latestIdx].copyWith(workers: workers);
+        savedAccounts = copy;
+        await _persistCache();
+      }
+    } catch (e) {
+      if (!silent) {
+        workersError = e.toString();
+      }
+    } finally {
+      if (!silent) {
+        isLoadingWorkers = false;
+        notifyListeners();
+      } else {
+        notifyListeners();
+      }
+    }
+  }
+
+  void startCreateWorker() {
+    editingWorkerName = null;
+    showWorkerEditor = true;
+    deployError = null;
+    scriptName = _suggestNewWorkerName();
+    userUuid = generateUuidV4();
+    final zones = currentSavedAccount?.zones ?? const [];
+    if (zones.isNotEmpty) {
+      domainMode = DomainMode.custom;
+      selectedZoneId = zones.first.id;
+      subdomainPrefix = 'node';
+      useTls = true;
+    } else {
+      domainMode = DomainMode.workersDev;
+      selectedZoneId = null;
+      useTls = false;
+    }
+    enableProxyFallback = true;
+    useCustomProxyIp = false;
+    proxyIp = '';
+    notifyListeners();
+  }
+
+  String _suggestNewWorkerName() {
+    final existing =
+        (currentSavedAccount?.workers ?? const []).map((w) => w.scriptName).toSet();
+    if (!existing.contains('edge')) return 'edge';
+    for (var i = 2; i <= 20; i++) {
+      final candidate = 'edge-$i';
+      if (!existing.contains(candidate)) return candidate;
+    }
+    return 'edge-node';
+  }
+
+  void startEditWorker(CfWorkerItem item) {
+    editingWorkerName = item.scriptName;
+    showWorkerEditor = true;
+    deployError = null;
+    scriptName = item.scriptName;
+    userUuid = item.uuid.isNotEmpty ? item.uuid : generateUuidV4();
+
+    final zones = currentSavedAccount?.zones ?? const [];
+    if (item.customDomains.isNotEmpty && zones.isNotEmpty) {
+      final host = item.customDomains.first.toLowerCase();
+      CfZone? matchedZone;
+      for (final z in zones) {
+        final zName = z.name.toLowerCase();
+        if (host == zName || host.endsWith('.$zName')) {
+          matchedZone = z;
+          break;
+        }
+      }
+      if (matchedZone != null) {
+        domainMode = DomainMode.custom;
+        selectedZoneId = matchedZone.id;
+        final suffix = '.${matchedZone.name.toLowerCase()}';
+        subdomainPrefix = host.endsWith(suffix)
+            ? host.substring(0, host.length - suffix.length)
+            : '';
+        useTls = true;
+      } else {
+        domainMode = DomainMode.workersDev;
+        useTls = false;
+      }
+    } else {
+      domainMode = DomainMode.workersDev;
+      useTls = false;
+    }
+
+    final cleanProxy = item.proxyIp.trim();
+    if (cleanProxy.isEmpty) {
+      enableProxyFallback = false;
+      useCustomProxyIp = false;
+      proxyIp = '';
+    } else if (cleanProxy == defaultProxyFallbackPool) {
+      enableProxyFallback = true;
+      useCustomProxyIp = false;
+      proxyIp = '';
+    } else {
+      enableProxyFallback = true;
+      useCustomProxyIp = true;
+      proxyIp = cleanProxy;
+    }
+    notifyListeners();
+  }
+
+  void closeWorkerEditor() {
+    showWorkerEditor = false;
+    editingWorkerName = null;
+    deployError = null;
+    notifyListeners();
+  }
+
+  /// 一键把账号列表中的某个节点设为当前主力节点，直接切到工作台测速与导出。
+  void useWorker(CfWorkerItem item) {
+    final host = item.preferredHost.trim();
+    if (host.isEmpty || item.uuid.isEmpty) return;
+    connectExistingNode(host: host, uuid: item.uuid, tls: item.useTls);
+    setTab(0);
+  }
+
+  Future<bool> deleteWorker(CfWorkerItem item) async {
+    final acc = currentSavedAccount;
+    if (acc == null || deletingWorkerName != null) return false;
+    deletingWorkerName = item.scriptName;
+    workersError = null;
+    notifyListeners();
+    try {
+      await _api.deleteWorker(acc.apiToken, acc.accountId, item.scriptName);
+      final idx = savedAccounts.indexWhere((a) => a.accountId == acc.accountId);
+      if (idx != -1) {
+        final copy = [...savedAccounts];
+        copy[idx] = copy[idx].copyWith(
+          workers: copy[idx]
+              .workers
+              .where((w) => w.scriptName != item.scriptName)
+              .toList(),
+        );
+        savedAccounts = copy;
+      }
+      if (editingWorkerName == item.scriptName) {
+        closeWorkerEditor();
+      }
+      // 如果删除的正好是当前在用的主力节点，同步清理当前工作台
+      final deletedHosts = {
+        ...item.customDomains.map((e) => e.toLowerCase()),
+        if (item.workersDevHost.isNotEmpty) item.workersDevHost.toLowerCase(),
+      };
+      if (activeHost != null && deletedHosts.contains(activeHost!.toLowerCase())) {
+        activeHost = null;
+        activeUuid = null;
+        deployResult = null;
+        healthResult = null;
+        speedMap = {};
+      }
+      await _persistCache();
+      return true;
+    } catch (e) {
+      workersError = s.t('删除失败：$e', 'Delete failed: $e');
+      return false;
+    } finally {
+      deletingWorkerName = null;
+      notifyListeners();
+    }
   }
 
   void setDomainMode(DomainMode mode) {
@@ -693,6 +1039,18 @@ class AppViewModel extends ChangeNotifier {
 
   void setUseTls(bool value) {
     useTls = value;
+    notifyListeners();
+  }
+
+  void setEnableProxyFallback(bool value) {
+    if (enableProxyFallback == value) return;
+    enableProxyFallback = value;
+    notifyListeners();
+  }
+
+  void setUseCustomProxyIp(bool value) {
+    if (useCustomProxyIp == value) return;
+    useCustomProxyIp = value;
     notifyListeners();
   }
 
@@ -799,44 +1157,21 @@ class AppViewModel extends ChangeNotifier {
     );
   }
 
-  Future<bool> inspectAccount() async {
-    if (apiToken.trim().isEmpty) {
-      inspectError = '请先粘贴你的 Cloudflare API Token';
-      notifyListeners();
-      return false;
-    }
-    isInspecting = true;
-    inspectError = null;
-    notifyListeners();
-
-    try {
-      accounts = await _api.inspectAccounts(
-        apiToken,
-        manualAccountId: manualAccountId,
-      );
-      selectAccount(accounts.first.id);
-      return true;
-    } catch (e) {
-      inspectError = e.toString();
-      return false;
-    } finally {
-      isInspecting = false;
-      notifyListeners();
-    }
-  }
-
   Future<bool> deploy() async {
-    final acc = currentAccount;
+    final acc = currentSavedAccount;
     if (acc == null) {
-      deployError = '请先读取你的 Cloudflare 账户';
+      deployError = s.t('请先添加你的 Cloudflare 账号', 'Please connect a Cloudflare account first');
       notifyListeners();
       return false;
     }
 
-    final cleanName = scriptName.trim().toLowerCase();
+    final cleanName = (editingWorkerName ?? scriptName).trim().toLowerCase();
     final nameReg = RegExp(r'^[a-z0-9][a-z0-9\-]{0,62}$');
     if (!nameReg.hasMatch(cleanName)) {
-      deployError = 'Worker 名称只能包含小写字母、数字和连字符(-)，且以字母或数字开头';
+      deployError = s.t(
+        'Worker 名称只能包含小写字母、数字和连字符(-)，且以字母或数字开头',
+        'Worker name must use lowercase letters, digits or hyphens (-)',
+      );
       notifyListeners();
       return false;
     }
@@ -851,12 +1186,12 @@ class AppViewModel extends ChangeNotifier {
     try {
       final jsCode = await rootBundle.loadString('assets/worker_template.js');
       final finalHost = await _api.deployAndBind(
-        apiToken: apiToken,
-        accountId: acc.id,
+        apiToken: acc.apiToken,
+        accountId: acc.accountId,
         scriptName: cleanName,
         jsCode: jsCode,
         userUuid: userUuid.trim().toLowerCase(),
-        proxyIp: proxyIp.trim(),
+        proxyIp: effectiveProxyIp,
         isCustomDomain: domainMode == DomainMode.custom,
         zoneId: currentZone?.id ?? '',
         customHostname: customHostnamePreview.toLowerCase(),
@@ -870,10 +1205,13 @@ class AppViewModel extends ChangeNotifier {
       healthResult = null;
       speedMap = {};
       _rebuildDeployResult();
+      showWorkerEditor = false;
+      editingWorkerName = null;
       await _persistCache();
+      unawaited(refreshAccountWorkers(accountId: acc.accountId, silent: true));
       return true;
     } catch (e) {
-      deployError = '部署失败：$e';
+      deployError = s.t('部署失败：$e', 'Deployment failed: $e');
       return false;
     } finally {
       isDeploying = false;

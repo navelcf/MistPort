@@ -1,3 +1,4 @@
+import 'package:cf_proxy/data/cf_api_service.dart';
 import 'package:cf_proxy/data/hub_service.dart';
 import 'package:cf_proxy/data/local_cache.dart';
 import 'package:cf_proxy/data/models.dart';
@@ -49,6 +50,39 @@ class _FakeHubService extends HubService {
   @override
   Future<CloudVerifyResult> fetchPresets(String sessionToken) async =>
       nextPresets ?? const CloudVerifyResult(ok: false, error: 'unconfigured');
+}
+
+class _FakeCfApi extends CloudflareApiService {
+  Map<String, List<CfAccount>> accountsByToken = {};
+  Map<String, List<CfWorkerItem>> workersByAcc = {};
+  final List<String> deletedScripts = [];
+
+  @override
+  Future<List<CfAccount>> inspectAccounts(
+    String apiToken, {
+    String manualAccountId = '',
+  }) async =>
+      accountsByToken[apiToken.trim()] ?? const [];
+
+  @override
+  Future<List<CfWorkerItem>> listMistPortWorkers(
+    String apiToken,
+    String accountId, {
+    String workersSubdomain = '',
+  }) async =>
+      workersByAcc[accountId] ?? const [];
+
+  @override
+  Future<void> deleteWorker(
+    String apiToken,
+    String accountId,
+    String scriptName,
+  ) async {
+    deletedScripts.add('$accountId/$scriptName');
+    workersByAcc[accountId] = (workersByAcc[accountId] ?? const [])
+        .where((w) => w.scriptName != scriptName)
+        .toList();
+  }
 }
 
 void main() {
@@ -392,6 +426,97 @@ void main() {
       );
       expect(vm2.deployResult, isNotNull);
       vm2.dispose();
+    });
+
+    test('Multi-account deduplication, worker listing, editing state and deletion', () async {
+      final cache = _MemoryCache();
+      final hub = _FakeHubService();
+      final cfApi = _FakeCfApi()
+        ..accountsByToken = {
+          'tok-a1': [
+            const CfAccount(
+              id: 'acc-1',
+              name: 'Alice Account',
+              workersSubdomain: 'alice',
+              zones: [CfZone(id: 'z1', name: 'alice.com')],
+            ),
+          ],
+          'tok-a2': [
+            const CfAccount(
+              id: 'acc-1',
+              name: 'Alice Account',
+              workersSubdomain: 'alice',
+              zones: [CfZone(id: 'z1', name: 'alice.com')],
+            ),
+          ],
+          'tok-b': [
+            const CfAccount(
+              id: 'acc-2',
+              name: 'Bob Account',
+              workersSubdomain: 'bob',
+              zones: [],
+            ),
+          ],
+        }
+        ..workersByAcc = {
+          'acc-1': [
+            const CfWorkerItem(
+              scriptName: 'edge',
+              uuid: '11111111-2222-3333-4444-555555555555',
+              proxyIp: AppViewModel.defaultProxyFallbackPool,
+              customDomains: ['node.alice.com'],
+              workersDevHost: 'edge.alice.workers.dev',
+            ),
+          ],
+          'acc-2': [],
+        };
+
+      final vm = AppViewModel(
+        apiService: cfApi,
+        hubService: hub,
+        localCache: cache,
+        hubConfiguredOverride: true,
+      );
+
+      // 1) 添加第一个账号
+      final r1 = await vm.addOrUpdateCfAccount('tok-a1');
+      expect(r1.ok, isTrue);
+      expect(r1.duplicate, isFalse);
+      expect(vm.savedAccounts.length, 1);
+      expect(vm.currentSavedAccount!.workers.length, 1);
+
+      // 2) 添加同一账号的新 Token -> 自动去重并提示 duplicate
+      final r2 = await vm.addOrUpdateCfAccount('tok-a2');
+      expect(r2.ok, isTrue);
+      expect(r2.duplicate, isTrue);
+      expect(vm.savedAccounts.length, 1);
+      expect(vm.currentSavedAccount!.apiToken, 'tok-a2');
+
+      // 3) 添加第二个不同账号 -> 分类管理
+      final r3 = await vm.addOrUpdateCfAccount('tok-b');
+      expect(r3.ok, isTrue);
+      expect(r3.duplicate, isFalse);
+      expect(vm.savedAccounts.length, 2);
+
+      // 4) 切回账号 1，使用节点 -> 编辑回填 -> 删除节点（联动清空当前活跃节点）
+      vm.selectSavedAccount('acc-1');
+      final worker = vm.currentSavedAccount!.workers.first;
+      vm.useWorker(worker);
+      expect(vm.activeHost, 'node.alice.com');
+      expect(vm.activeUseTls, isTrue);
+
+      vm.startEditWorker(worker);
+      expect(vm.editingWorkerName, 'edge');
+      expect(vm.subdomainPrefix, 'node');
+      expect(vm.enableProxyFallback, isTrue);
+      expect(vm.useCustomProxyIp, isFalse);
+
+      final delOk = await vm.deleteWorker(worker);
+      expect(delOk, isTrue);
+      expect(cfApi.deletedScripts, ['acc-1/edge']);
+      expect(vm.currentSavedAccount!.workers, isEmpty);
+      expect(vm.activeHost, isNull);
+      vm.dispose();
     });
   });
 }

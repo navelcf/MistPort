@@ -37,8 +37,9 @@ Your Cloudflare API Token stays strictly in memory on your own device and **neve
 - **Flexible Domain Modes**:
   - **Custom Domain (443 TLS — Recommended)**: Automatic subdomain binding with full TLS encryption for maximum stability.
   - **Free `workers.dev` (Port 80 HTTP Fallback)**: Works out of the box even if you don't own a custom domain.
-- **Import Existing Workers**: Already deployed a Worker? Just enter your Worker hostname and UUID to manage routes, benchmark speeds, and export configs without redeploying.
-- **Local Workspace Persistence**: Automatically remembers your active Worker domain, UUID, TLS mode, and custom edge routes in private app storage across restarts (while **never** writing your Cloudflare API Token to disk).
+- **Multi-Account Worker Management**: Connect one or multiple Cloudflare accounts (automatic duplicate-account detection), automatically list only your MistPort node workers (keeping your other Cloudflare workers untouched), and switch, update in-place, or delete nodes anytime.
+- **Built-in Fallback ProxyIP Toggle**: Enabled by default with multi-region community fallback pools and automatic failover so websites hosted behind Cloudflare also open smoothly (YouTube/Google remain direct); toggle off or enter custom ProxyIPs anytime.
+- **Read-Only Shared Node Mode**: Got a hostname and UUID from a friend? Connect manually from the bottom link without an API Token (read-only: test and export without modifying the remote Worker).
 - **Free Local End-to-End Speed Testing**: No fake ICMP ping — benchmarks real connectivity directly through your Worker from your current ISP, auto-sorts by lowest latency, and filters out dead routes on export.
 - **Optional Cloud-Curated Route Pool**: All core features (deployment, default starter route, custom IPs/domains, local concurrent speed testing, and all export options) are **100% free with no Star required**. Star this repository on GitHub if you'd like to unlock our continuously refreshed multi-region cloud route pool.
 - **One-Tap Proxy Client Import**: Deep-link import for popular Android and Windows proxy apps, plus `clash.yaml` export and bulk VLESS URI copying.
@@ -147,7 +148,7 @@ Target Websites (Google / YouTube / GitHub / etc.)
 ## Privacy & Security
 
 - **Open & Auditable Client**: Inspect every line of `flutter_app/` and `worker_template.js` directly in this repository.
-- **Credentials Never Leave Your Device**: Your Cloudflare API Token is used exclusively in local memory to call `https://api.cloudflare.com` — never uploaded to third parties and never persisted to disk.
+- **Credentials Stay Strictly Local**: Added Cloudflare API Tokens are saved only in your device's private app directory so you can manage multiple accounts without re-pasting, talk directly to `https://api.cloudflare.com`, **never pass through third-party servers**, and can be removed locally with one tap.
 - **Zero Telemetry & Zero Ads**: No analytics SDKs, no tracking, and no logging of your domains, UUIDs, or traffic.
 - **You Own Your Infrastructure**: Your Worker runs in your own Cloudflare account and strictly authenticates every proxy session against your private 16-byte UUID. You can rotate the UUID or delete the Worker anytime in Cloudflare's dashboard.
 - **Minimal GitHub Verification**: GitHub Device Flow is only used if you opt in to the Cloud Route Pool. OAuth tokens are never exposed in plaintext on the client.
