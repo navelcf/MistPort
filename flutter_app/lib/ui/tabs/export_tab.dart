@@ -304,12 +304,12 @@ class _ClientImportGridState extends State<_ClientImportGrid>
                   isAndroidClashMeta
                       ? (leftApp
                           ? s.t(
-                              '若刚刚在 Clash Meta 点保存时遇到 EOF，建议将 MistPort 的系统「省电策略」改为「无限制」并先关闭当前 VPN 后重试，或直接保存本地 clash.yaml 导入。',
-                              'If Clash Meta reported EOF on Save, set MistPort battery policy to "Unrestricted", disable active VPN and retry, or save clash.yaml below.',
+                              '导入保存并启动后，请在 Clash「代理」页点右上角小闪电测速，选择有延迟的可用节点。若保存报 EOF，请将 MistPort 省电策略设为「无限制」并关闭当前 VPN 重试。',
+                              'After saving, tap the lightning icon in Clash Proxies to test and pick a working node. If Save reports EOF, set MistPort battery policy to "Unrestricted" and disable active VPN first.',
                             )
                           : s.t(
-                              '配置已经发送过去了：若未自动跳转，请手动切回 Clash Meta 界面点右上角保存（建议事先将 Clash Meta 留在后台，并把 MistPort 省电策略改为「无限制」）。',
-                              'Config has already been sent: if it did not auto-switch, switch to Clash Meta manually and tap Save (keep Clash Meta in background and set MistPort battery policy to "Unrestricted").',
+                              '配置已经发送过去了：若未自动跳转，请手动切回 Clash Meta 点右上角保存；保存后在「代理」页点右上角小闪电测速，选择有延迟的可用节点即可。',
+                              'Config has already been sent: switch to Clash Meta manually and tap Save, then tap the lightning icon in Proxies to test and pick a working node.',
                             ))
                       : s.t(
                           '已向 ${spec.label} 发送配置导入。如果觉得 MistPort 好用，欢迎去 GitHub 点一颗免费 Star 支持一下！',
@@ -562,8 +562,12 @@ class _ClientImportGridState extends State<_ClientImportGrid>
                 Expanded(
                   child: Text(
                     s.t(
-                      '导入 Clash Meta 小贴士：导入前建议先将 Clash Meta 放在后台，并把 MistPort 的系统「省电策略」改为「无限制」防后台断连；若点击后未自动跳转，直接手动切回 Clash Meta 即可，配置其实已经发送过去了。',
-                      'Clash Meta tip: keep Clash Meta running in the background and set MistPort battery policy to "Unrestricted". If it does not auto-switch, switch to Clash Meta manually — the config has already been sent.',
+                      '导入 Clash Meta 小贴士：\n'
+                      '1. 导入前建议先将 Clash Meta 放在后台，并把 MistPort 省电策略改为「无限制」防后台断连；若未自动跳转，直接手动切回 Clash Meta 即可，配置已经发送过去了。\n'
+                      '2. 保存并启动后，请在 Clash「代理」页点右上角小闪电再测一次速，选择有延迟的可用节点即可。',
+                      'Clash Meta tips:\n'
+                      '1. Keep Clash Meta in the background and set MistPort battery policy to "Unrestricted". If it does not auto-switch, switch to Clash Meta manually — the config has already been sent.\n'
+                      '2. After saving, tap the lightning icon in Clash Proxies to test again and pick a working node with latency.',
                     ),
                     style: TextStyle(
                       fontSize: 12,

@@ -82,6 +82,17 @@ class _NoopCache extends LocalCache {
   Future<void> write(Map<String, dynamic> data) async {}
 }
 
+class _PreloadedCache extends LocalCache {
+  _PreloadedCache(this._initial);
+  final Map<String, dynamic> _initial;
+
+  @override
+  Future<Map<String, dynamic>> read() async => Map<String, dynamic>.from(_initial);
+
+  @override
+  Future<void> write(Map<String, dynamic> data) async {}
+}
+
 class _NoopHub extends HubService {}
 
 void main() {
@@ -358,6 +369,52 @@ void main() {
       expect(api.upgraded, ['edge-safe']);
       expect(api.upgraded, isNot(contains('edge-with-secret')));
       expect(res.message, contains('1'));
+      vm.dispose();
+    });
+
+    test('startup silent refresh auto-upgrades outdated workers after overwrite install', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final api = _StubCfApi()
+        ..workers = const [
+          CfWorkerItem(
+            scriptName: 'edge-old',
+            uuid: '11111111-2222-4333-8444-555555555555',
+            workersDevHost: 'edge-old.demo.workers.dev',
+            templateVersion: '1',
+            canAutoUpgrade: true,
+          ),
+          CfWorkerItem(
+            scriptName: 'edge-secret',
+            uuid: '22222222-2222-4333-8444-555555555555',
+            workersDevHost: 'edge-secret.demo.workers.dev',
+            templateVersion: '1',
+            canAutoUpgrade: false,
+          ),
+        ];
+
+      final preloadedCache = _PreloadedCache({
+        'active_account_id': 'acc-1',
+        'saved_accounts': [
+          {
+            'accountId': 'acc-1',
+            'accountName': 'Demo',
+            'apiToken': 'dummy-token',
+            'workersSubdomain': 'demo',
+            'zones': [],
+            'workers': [],
+          },
+        ],
+      });
+
+      final vm = AppViewModel(
+        apiService: api,
+        hubService: _NoopHub(),
+        localCache: preloadedCache,
+        hubConfiguredOverride: true,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(api.upgraded, ['edge-old']);
+      expect(api.upgraded, isNot(contains('edge-secret')));
       vm.dispose();
     });
   });

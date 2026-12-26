@@ -36,7 +36,7 @@ Your Cloudflare API Token and UUIDs stay strictly on your own device and **never
 - **Multi-Account Worker Lifecycle Manager**:
   - Connect and switch between multiple Cloudflare accounts (automatic duplicate-account deduplication);
   - Create new Workers, edit existing nodes in place (switch domain mode, change UUID, toggle fallback ProxyIP), or delete nodes safely — strictly matching explicit `MISTPORT=1` nodes so other workers are never touched;
-  - **Automatic In-Place Kernel Upgrades**: When importing an API Token, MistPort detects older MistPort Worker scripts and smoothly upgrades them while **preserving your UUID, ProxyIP, extra plain-text variables, and custom domain bindings** (automatically skipping any worker with custom secret/resource bindings).
+  - **Automatic In-Place Kernel Upgrades**: On API Token import or first launch after an in-place app upgrade, MistPort detects older MistPort Worker scripts and smoothly upgrades them while **preserving your UUID, ProxyIP, extra plain-text variables, and custom domain bindings** (automatically skipping any worker with custom secret/resource bindings).
 - **Two Flexible Domain Modes + Built-in Guides**:
   - **Custom Domain (443 TLS — Recommended)**: Full HTTPS disguise with negligible hardware-accelerated overhead; includes a built-in 3-step domain onboarding guide.
   - **Free `workers.dev` (Port 80 HTTP)**: Zero-cost setup with automatic `workers.dev` subdomain initialization for brand-new Cloudflare accounts.
@@ -126,6 +126,9 @@ Target Websites (Google / YouTube / X / GitHub / etc.)
 1. Switch to the **Export** tab (a banner reminds you whenever routes or TLS settings change).
 2. Enable **Export reachable routes only** to automatically exclude timed-out entries.
 3. Tap your proxy client's icon for **one-tap import**, or save `clash.yaml` (`Download/MistPort/clash.yaml` on Android) / copy all VLESS links.
+4. **Clash Meta Tips**:
+   - Keep Clash Meta running in the background and set MistPort's battery optimization to **Unrestricted** to prevent background socket freezes (`EOF`). If Android does not auto-switch, simply switch back to Clash Meta manually — the config has already been sent.
+   - After saving and starting Clash, tap the **lightning icon** in the Proxies tab to run an HTTPS latency test and pick a working node with latency.
 
 ---
 
@@ -212,6 +215,14 @@ Proxy clients read the config snapshot you last imported. After refreshing cloud
 <summary><b>Q7: Does uninstalling MistPort delete my deployed Worker?</b></summary>
 
 No. Uninstalling only removes local app settings and cache. Your Cloudflare Worker and any configs already imported into Clash/v2rayNG will keep running until you delete them.
+</details>
+
+<details>
+<summary><b>Q8: Why do YouTube and X work, while TikTok fails to load?</b></summary>
+
+TikTok enforces strict region and IP controls unrelated to basic node health:
+1. **SIM Region Lock (Mobile App)**: Official TikTok apps block Mainland China SIM cards regardless of proxy quality. Test `https://www.tiktok.com` in a mobile browser first to separate SIM lock from IP issues.
+2. **Hong Kong Edge Routing & Datacenter IP Risk**: TikTok blocks Hong Kong IPs, and Cloudflare edges closest to Mainland China often egress via HKG. Try switching to a non-HK edge node (e.g., US/JP/SG) via Clash's latency test; for heavy TikTok usage, dedicated non-HK residential IPs are generally required instead of shared Cloudflare datacenter egress.
 </details>
 
 ---

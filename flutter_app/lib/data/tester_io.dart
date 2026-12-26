@@ -50,6 +50,23 @@ class TesterService {
     }
   }
 
+  /// 优先解析 IPv4 地址（避免手机 5G/双栈环境先拿到不通的 IPv6 地址导致 80/443 测速超时）。
+  Future<String?> _resolvePreferredIp(String addr) async {
+    final clean = addr.replaceAll('[', '').replaceAll(']', '');
+    final direct = InternetAddress.tryParse(clean);
+    if (direct != null) return direct.address;
+    try {
+      final v4 = await InternetAddress.lookup(
+        clean,
+        type: InternetAddressType.IPv4,
+      ).timeout(const Duration(seconds: 4));
+      if (v4.isNotEmpty) return v4.first.address;
+    } catch (_) {}
+    final any = await InternetAddress.lookup(clean)
+        .timeout(const Duration(seconds: 4));
+    return any.isNotEmpty ? any.first.address : null;
+  }
+
   Future<HealthResult> checkWorkerHealth({
     required String host,
     required String preferText,
@@ -70,11 +87,8 @@ class TesterService {
       final sw = Stopwatch()..start();
       Socket? sock;
       try {
-        final cleanAddr = addr.replaceAll('[', '').replaceAll(']', '');
-        final lookup = await InternetAddress.lookup(cleanAddr)
-            .timeout(const Duration(seconds: 4));
-        if (lookup.isEmpty) continue;
-        final ip = lookup.first.address;
+        final ip = await _resolvePreferredIp(addr);
+        if (ip == null) continue;
 
         sock = await _openSocket(ip, port, host, useTls, const Duration(seconds: 5));
         sock.write(
@@ -186,10 +200,8 @@ class TesterService {
     final sw = Stopwatch()..start();
     String ip;
     try {
-      final cleanAddr = entry.address.replaceAll('[', '').replaceAll(']', '');
-      final lookup = await InternetAddress.lookup(cleanAddr)
-          .timeout(const Duration(seconds: 4));
-      if (lookup.isEmpty) {
+      final resolved = await _resolvePreferredIp(entry.address);
+      if (resolved == null) {
         return SpeedResult(
           address: entry.address,
           port: entry.port,
@@ -199,7 +211,7 @@ class TesterService {
           detail: 'DNS 无结果',
         );
       }
-      ip = lookup.first.address;
+      ip = resolved;
     } catch (_) {
       return SpeedResult(
         address: entry.address,

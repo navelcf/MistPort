@@ -314,9 +314,9 @@ class AppViewModel extends ChangeNotifier {
     _rebuildDeployResult();
     notifyListeners();
 
-    // 启动静默刷新当前选中的 Cloudflare 账号节点列表（断网无感保留本地缓存）
+    // 启动静默刷新当前选中的 Cloudflare 账号节点列表，并自动平滑升级旧版 MistPort Worker 内核
     if (currentSavedAccount != null) {
-      unawaited(refreshAccountWorkers(silent: true));
+      unawaited(refreshAccountWorkers(silent: true, autoUpgrade: true));
     }
 
     // 启动静默保鲜：若已验证且距离上次拉取超过 30 分钟，后台刷新一次（失败无感保留缓存）
@@ -955,9 +955,12 @@ class AppViewModel extends ChangeNotifier {
   }
 
   /// 拉取当前账号下属于 MistPort 的节点 Worker（自动屏蔽账号里其他用途的业务 Worker）。
+  /// 当 [autoUpgrade] 为 true（例如覆盖安装新版 App 后首次启动静默刷新）时，
+  /// 自动将脚本版本落后的显式 MistPort 节点原地平滑升级至最新内核（保留 UUID / PROXYIP / 域名）。
   Future<void> refreshAccountWorkers({
     String? accountId,
     bool silent = false,
+    bool autoUpgrade = false,
   }) async {
     final targetId = accountId ?? selectedAccountId;
     if (targetId == null) return;
@@ -982,6 +985,9 @@ class AppViewModel extends ChangeNotifier {
         final copy = [...savedAccounts];
         copy[latestIdx] = copy[latestIdx].copyWith(workers: workers);
         savedAccounts = copy;
+        if (autoUpgrade) {
+          await _autoUpgradeOutdatedWorkers(accountId: targetId);
+        }
         await _persistCache();
       }
     } catch (e) {
@@ -1115,10 +1121,23 @@ class AppViewModel extends ChangeNotifier {
   }
 
   /// 一键把账号列表中的某个节点设为当前主力节点，直接切到工作台测速与导出。
+  /// 若本机记住了该节点上次保存的域名模式（如免费 workers.dev + 80 HTTP），优先按偏好还原。
   void useWorker(CfWorkerItem item) {
-    final host = item.preferredHost.trim();
+    final pref = workerPrefs[item.scriptName];
+    String host = item.preferredHost.trim();
+    bool tls = item.useTls;
+    if (pref != null) {
+      final mode = pref['domainMode']?.toString();
+      if (mode == 'workersDev' && item.workersDevHost.trim().isNotEmpty) {
+        host = item.workersDevHost.trim();
+        tls = pref['useTls'] == true;
+      } else if (mode == 'custom' && item.customDomains.isNotEmpty) {
+        host = item.customDomains.first.trim();
+        tls = pref['useTls'] != false;
+      }
+    }
     if (host.isEmpty || item.uuid.isEmpty) return;
-    connectExistingNode(host: host, uuid: item.uuid, tls: item.useTls);
+    connectExistingNode(host: host, uuid: item.uuid, tls: tls);
     setTab(0);
   }
 
