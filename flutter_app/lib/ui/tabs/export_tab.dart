@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart'
@@ -211,8 +212,173 @@ class _ClientImportGrid extends StatefulWidget {
   State<_ClientImportGrid> createState() => _ClientImportGridState();
 }
 
-class _ClientImportGridState extends State<_ClientImportGrid> {
+class _ClientImportGridState extends State<_ClientImportGrid>
+    with WidgetsBindingObserver {
   String? _busy;
+  ProxyClientSpec? _pendingSpec;
+  bool _didLeaveForImport = false;
+  Timer? _fallbackDialogTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    _fallbackDialogTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_pendingSpec == null) return;
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _didLeaveForImport = true;
+      _fallbackDialogTimer?.cancel();
+      return;
+    }
+    if (state == AppLifecycleState.resumed && _didLeaveForImport) {
+      final spec = _pendingSpec!;
+      _pendingSpec = null;
+      _didLeaveForImport = false;
+      _fallbackDialogTimer?.cancel();
+      if (mounted) {
+        unawaited(_showImportResultDialog(spec, leftApp: true));
+      }
+    }
+  }
+
+  Future<void> _showImportResultDialog(
+    ProxyClientSpec spec, {
+    required bool leftApp,
+  }) async {
+    final vm = widget.vm;
+    final s = vm.s;
+    final isAndroidClashMeta = !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        spec.id == 'clashmeta';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final dcs = Theme.of(ctx).colorScheme;
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final okColor = isDark ? MistPalette.okDark : MistPalette.okLight;
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
+          constraints: const BoxConstraints(minWidth: 290, maxWidth: 380),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: okColor.withValues(alpha: 0.14),
+                    ),
+                    child: Icon(AppIcons.done, color: okColor, size: 28),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  leftApp
+                      ? s.t('已发送至 ${spec.label}', 'Sent to ${spec.label}')
+                      : s.t('已发出跳转请求 · ${spec.label}', 'Import Sent · ${spec.label}'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  isAndroidClashMeta
+                      ? (leftApp
+                          ? s.t(
+                              '若刚刚在 Clash Meta 点保存时遇到 EOF，建议先关闭手机当前 VPN 再重试，或直接点下方保存本地 clash.yaml 导入。',
+                              'If Clash Meta reported EOF on Save, disable your active VPN first and retry, or save a local clash.yaml below.',
+                            )
+                          : s.t(
+                              '系统拦截了自动跳转：请先关闭当前 VPN，手动切到 Clash Meta 点右上角保存；或直接点下方保存 clash.yaml 从本地文件导入。',
+                              'Auto-switch was blocked by the OS: disable any active VPN and open Clash Meta to save, or save clash.yaml below to import locally.',
+                            ))
+                      : s.t(
+                          '已向 ${spec.label} 发送配置导入。如果觉得 MistPort 好用，欢迎去 GitHub 点一颗免费 Star 支持一下！',
+                          'Sent your config to ${spec.label}. Enjoying MistPort? Give us a Star on GitHub!',
+                        ),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: dcs.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                if (isAndroidClashMeta) ...[
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      Navigator.of(ctx).pop();
+                      try {
+                        final path = await vm.saveClashYamlFile();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              SnackBar(
+                                content: Text(s.t('已保存：$path', 'Saved: $path')),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(s.t('保存失败：$e', 'Save failed: $e')),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    icon: const Icon(AppIcons.download, size: 16),
+                    label: Text(s.saveYaml),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          openExternalUrl(AppConfig.githubRepoUrl);
+                        },
+                        child: Text(s.t('去点 Star', 'Star on GitHub')),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: Text(s.t('知道了', 'Done')),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   Future<void> _open(ProxyClientSpec spec) async {
     if (_busy != null) return;
@@ -254,108 +420,17 @@ class _ClientImportGridState extends State<_ClientImportGrid> {
 
     if (result.ok) {
       vm.markExported();
-      final isAndroidClashMeta = !kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.android &&
-          spec.id == 'clashmeta';
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) {
-          final dcs = Theme.of(ctx).colorScheme;
-          final isDark = Theme.of(ctx).brightness == Brightness.dark;
-          final okColor = isDark ? MistPalette.okDark : MistPalette.okLight;
-          return Dialog(
-            insetPadding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
-            constraints: const BoxConstraints(minWidth: 290, maxWidth: 380),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 52,
-                      height: 52,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: okColor.withValues(alpha: 0.14),
-                      ),
-                      child: Icon(AppIcons.done, color: okColor, size: 28),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    s.t('已发送至 ${spec.label}', 'Sent to ${spec.label}'),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    isAndroidClashMeta
-                        ? s.t(
-                            '请在 Clash Meta 右上角点击保存按钮即可生效。\n\n若系统拦截未自动跳转或保存报 EOF，可先打开 Clash Meta 在后台重试，或直接点下方保存本地 YAML 文件导入。',
-                            'Tap Save in Clash Meta to finish importing.\n\nIf OS blocked auto-switch or EOF occurs, keep Clash Meta in background or save a local YAML file below.',
-                          )
-                        : s.t(
-                            '已在 ${spec.label} 中打开配置导入。如果觉得 MistPort 好用，欢迎去 GitHub 点一颗免费 Star 支持一下！',
-                            'Opened ${spec.label} to import your routes. Enjoying MistPort? Give us a Star on GitHub!',
-                          ),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: dcs.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  if (isAndroidClashMeta) ...[
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        Navigator.of(ctx).pop();
-                        try {
-                          final path = await vm.saveClashYamlFile();
-                          if (mounted) {
-                            toast(s.t('已保存：$path', 'Saved: $path'));
-                          }
-                        } catch (e) {
-                          if (mounted) {
-                            toast(s.t('保存失败：$e', 'Save failed: $e'));
-                          }
-                        }
-                      },
-                      icon: const Icon(AppIcons.download, size: 16),
-                      label: Text(s.saveYaml),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextButton(
-                          onPressed: () {
-                            Navigator.of(ctx).pop();
-                            openExternalUrl(AppConfig.githubRepoUrl);
-                          },
-                          child: Text(s.t('去点 Star', 'Star on GitHub')),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: Text(s.t('知道了', 'Done')),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
+      // 不在 startActivity 瞬间弹模态弹窗抢焦点！
+      // 正常跳走时等用户切回 MistPort 再弹出；若 1.5 秒仍未离屏（被系统拦截或桌面端）再优雅弹出提示。
+      _pendingSpec = spec;
+      _didLeaveForImport = false;
+      _fallbackDialogTimer?.cancel();
+      _fallbackDialogTimer = Timer(const Duration(milliseconds: 1500), () {
+        if (!mounted || _pendingSpec == null || _didLeaveForImport) return;
+        final pending = _pendingSpec!;
+        _pendingSpec = null;
+        unawaited(_showImportResultDialog(pending, leftApp: false));
+      });
       return;
     }
 
@@ -413,8 +488,8 @@ class _ClientImportGridState extends State<_ClientImportGrid> {
                     const SizedBox(height: 2),
                     Text(
                       s.t(
-                        '点哪个只唤起哪个。图标标明平台：安卓、电脑、鸿蒙；不适用于本机的会变淡。',
-                        'Only the tapped app opens. Badges show the platform: Android, PC, HarmonyOS — others are dimmed.',
+                        '点哪个只唤起哪个，导入前建议先关闭当前 VPN。图标标明支持平台。',
+                        'Only the tapped app opens (turn off active VPN first). Badges show supported platforms.',
                       ),
                       style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                     ),
