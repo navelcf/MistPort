@@ -253,11 +253,19 @@ class _ClientImportGridState extends State<_ClientImportGrid> {
     setState(() => _busy = null);
 
     if (result.ok) {
+      final isAndroidClashMeta = !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          spec.id == 'clashmeta';
       toast(
-        s.t(
-          '已唤起 ${spec.label} 导入配置。顺手去 GitHub 给 MistPort 点个 Star 吧！',
-          'Opened ${spec.label} to import. Enjoying it? Star MistPort on GitHub!',
-        ),
+        isAndroidClashMeta
+            ? s.t(
+                '已发送给 Clash Meta：请直接点右上角保存。若未自动跳转或保存报 EOF，可先打开 Clash Meta 在后台，或直接用上方「保存 clash.yaml」从本地文件导入。',
+                'Sent to Clash Meta — tap Save. If blocked by OS or EOF occurs, keep Clash Meta in background or use "Save clash.yaml" to import locally.',
+              )
+            : s.t(
+                '已唤起 ${spec.label} 导入配置。顺手去 GitHub 给 MistPort 点个 Star 吧！',
+                'Opened ${spec.label} to import. Enjoying it? Star MistPort on GitHub!',
+              ),
         action: SnackBarAction(
           label: s.t('去点 Star', 'Star'),
           onPressed: () => openExternalUrl(AppConfig.githubRepoUrl),

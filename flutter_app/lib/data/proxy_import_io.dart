@@ -12,9 +12,9 @@ const _channel = MethodChannel('mistport/native');
 
 /// 只在 127.0.0.1 回环上临时提供当前配置的订阅服务：
 /// - 路径带一次性随机 token，避免同机其他 App 顺手扫到；
-/// - 同一时间只服务这次选中的客户端所需的那一种格式；
-/// - 导入后 150 秒自动关闭，不落盘、不联网、不经过任何远端服务器。
-class _LocalConfigServer {
+/// - 显式返回 Content-Length + Connection: close + flush，并支持 HEAD 探测，避免 Go 客户端报 EOF；
+/// - 导入后 300 秒自动关闭，不落盘、不联网、不经过任何远端服务器。
+class LocalConfigServer {
   HttpServer? _server;
   String? _token;
   Map<String, String> _files = const {};
@@ -25,13 +25,14 @@ class _LocalConfigServer {
       var server = _server;
       if (server == null) {
         server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.idleTimeout = const Duration(seconds: 20);
         server.listen(_handle, onError: (Object _) {});
         _server = server;
       }
       _files = files;
       _token = _newToken();
       _shutdown?.cancel();
-      _shutdown = Timer(const Duration(seconds: 150), stop);
+      _shutdown = Timer(const Duration(seconds: 300), stop);
       return 'http://127.0.0.1:${server.port}/m-$_token/';
     } catch (_) {
       return null;
@@ -41,20 +42,26 @@ class _LocalConfigServer {
   Future<void> _handle(HttpRequest req) async {
     try {
       final token = _token;
+      final isHead = req.method == 'HEAD';
+      final isGet = req.method == 'GET';
       String? body;
       String? fileName;
-      if (token != null && req.method == 'GET') {
+      if (token != null && (isGet || isHead)) {
         final prefix = '/m-$token/';
         if (req.uri.path.startsWith(prefix)) {
           fileName = req.uri.path.substring(prefix.length);
           body = _files[fileName];
         }
       }
+      req.response.persistentConnection = false;
+      req.response.headers.set(HttpHeaders.connectionHeader, 'close');
       if (body == null || fileName == null) {
         req.response.statusCode = HttpStatus.notFound;
+        req.response.contentLength = 0;
         await req.response.close();
         return;
       }
+      final bytes = utf8.encode(body);
       req.response.statusCode = HttpStatus.ok;
       req.response.headers.contentType = fileName.endsWith('.json')
           ? ContentType('application', 'json', charset: 'utf-8')
@@ -62,7 +69,11 @@ class _LocalConfigServer {
       req.response.headers
           .set('Content-Disposition', 'inline; filename="$fileName"');
       req.response.headers.set('Cache-Control', 'no-store');
-      req.response.add(utf8.encode(body));
+      req.response.contentLength = bytes.length;
+      if (isGet) {
+        req.response.add(bytes);
+      }
+      await req.response.flush();
       await req.response.close();
     } catch (_) {
       // 客户端提前断开等情况直接忽略
@@ -88,7 +99,7 @@ class _LocalConfigServer {
   }
 }
 
-final _localServer = _LocalConfigServer();
+final _localServer = LocalConfigServer();
 
 /// 每家客户端自己的唤起链接（只唤起选中的那一家）。
 List<String> _candidateUris(ProxyClientSpec spec, String base) {
@@ -100,17 +111,20 @@ List<String> _candidateUris(ProxyClientSpec spec, String base) {
   final enc = Uri.encodeComponent(url);
   final name = Uri.encodeComponent('MistPort');
   return switch (spec.id) {
-    'clashmeta' => ['clashmeta://install-config?url=$enc'],
-    'clash' => ['clash://install-config?url=$enc'],
-    'flclash' => ['flclash://install-config?url=$enc'],
-    'clashmi' => ['clashmi://install-config?url=$enc'],
+    'clashmeta' => [
+        'clashmeta://install-config?url=$enc&name=$name',
+        'clash://install-config?url=$enc&name=$name',
+      ],
+    'clash' => ['clash://install-config?url=$enc&name=$name'],
+    'flclash' => ['flclash://install-config?url=$enc&name=$name'],
+    'clashmi' => ['clashmi://install-config?url=$enc&name=$name'],
     'clashverge' => [
-        'clash-verge://install-config?url=$enc',
-        'clash://install-config?url=$enc',
+        'clash-verge://install-config?url=$enc&name=$name',
+        'clash://install-config?url=$enc&name=$name',
       ],
     'clashbox' => [
-        'clashbox://install-config?url=$enc',
-        'clash://install-config?url=$enc',
+        'clashbox://install-config?url=$enc&name=$name',
+        'clash://install-config?url=$enc&name=$name',
       ],
     'v2rayng' => [
         'v2rayng://install-sub?url=$enc',
