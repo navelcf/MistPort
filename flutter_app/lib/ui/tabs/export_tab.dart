@@ -361,7 +361,10 @@ class _ClientImportGridState extends State<_ClientImportGrid>
                       child: TextButton(
                         onPressed: () {
                           Navigator.of(ctx).pop();
-                          openExternalUrl(AppConfig.githubRepoUrl);
+                          openExternalUrl(
+                            AppConfig.githubRepoUrl,
+                            allowedHosts: const {'github.com'},
+                          );
                         },
                         child: Text(s.t('去点 Star', 'Star on GitHub')),
                       ),

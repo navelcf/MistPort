@@ -24,6 +24,7 @@ class CfWorkerItem {
     this.workersDevHost = '',
     this.modifiedOn = '',
     this.templateVersion = '',
+    this.canAutoUpgrade = false,
   });
 
   final String scriptName;
@@ -33,6 +34,9 @@ class CfWorkerItem {
   final String workersDevHost;
   final String modifiedOn;
   final String templateVersion;
+
+  /// 是否允许自动原地升级（存在用户自定义机密/KV/D1 等不可回写绑定时为 false）。
+  final bool canAutoUpgrade;
 
   String get preferredHost =>
       customDomains.isNotEmpty ? customDomains.first : workersDevHost;
@@ -44,6 +48,7 @@ class CfWorkerItem {
   CfWorkerItem copyWith({
     String? templateVersion,
     String? modifiedOn,
+    bool? canAutoUpgrade,
   }) =>
       CfWorkerItem(
         scriptName: scriptName,
@@ -53,6 +58,7 @@ class CfWorkerItem {
         workersDevHost: workersDevHost,
         modifiedOn: modifiedOn ?? this.modifiedOn,
         templateVersion: templateVersion ?? this.templateVersion,
+        canAutoUpgrade: canAutoUpgrade ?? this.canAutoUpgrade,
       );
 
   Map<String, dynamic> toJson() => {
@@ -63,6 +69,7 @@ class CfWorkerItem {
         'workersDevHost': workersDevHost,
         'modifiedOn': modifiedOn,
         'templateVersion': templateVersion,
+        'canAutoUpgrade': canAutoUpgrade,
       };
 
   factory CfWorkerItem.fromJson(Map<String, dynamic> json) => CfWorkerItem(
@@ -78,6 +85,7 @@ class CfWorkerItem {
         modifiedOn: (json['modifiedOn'] ?? json['modified_on'] ?? '').toString(),
         templateVersion:
             (json['templateVersion'] ?? json['template_version'] ?? '').toString(),
+        canAutoUpgrade: json['canAutoUpgrade'] == true,
       );
 }
 

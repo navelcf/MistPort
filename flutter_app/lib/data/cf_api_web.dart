@@ -90,7 +90,7 @@ class CloudflareApiService {
     }
   }
 
-  Future<void> upgradeWorkerScript({
+  Future<bool> upgradeWorkerScript({
     required String apiToken,
     required String accountId,
     required String scriptName,
@@ -99,6 +99,7 @@ class CloudflareApiService {
     required String proxyIp,
   }) async {
     // Web 本地预览模式暂不经由桥接静默覆写远端脚本，保持安全无副作用
+    return false;
   }
 
   Future<String> deployAndBind({

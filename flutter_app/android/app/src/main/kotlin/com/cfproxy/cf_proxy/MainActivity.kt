@@ -7,10 +7,18 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
     private val channelName = "mistport/native"
@@ -35,6 +43,14 @@ class MainActivity : FlutterActivity() {
                     "stopTransferService" -> {
                         stopTransferService()
                         result.success(true)
+                    }
+                    "protectSecret" -> {
+                        val plain = call.argument<String>("plaintext") ?: ""
+                        result.success(protectSecret(plain))
+                    }
+                    "unprotectSecret" -> {
+                        val cipher = call.argument<String>("ciphertext") ?: ""
+                        result.success(unprotectSecret(cipher))
                     }
                     "saveToDownloads" -> {
                         val fileName = call.argument<String>("fileName") ?: "mistport.yaml"
@@ -104,6 +120,59 @@ class MainActivity : FlutterActivity() {
         try {
             stopService(Intent(this, ConfigTransferService::class.java))
         } catch (_: Exception) {
+        }
+    }
+
+    private fun getOrCreateAesKey(): SecretKey? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
+        val alias = "mistport_secret_key_v1"
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getKey(alias, null) as? SecretKey
+        if (existing != null) return existing
+
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        gen.init(spec)
+        return gen.generateKey()
+    }
+
+    private fun protectSecret(plaintext: String): String? {
+        if (plaintext.isEmpty()) return ""
+        return try {
+            val key = getOrCreateAesKey() ?: return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(iv.size + encrypted.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
+            Base64.encodeToString(combined, Base64.NO_WRAP)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun unprotectSecret(ciphertext: String): String? {
+        if (ciphertext.isEmpty()) return ""
+        return try {
+            val key = getOrCreateAesKey() ?: return null
+            val combined = Base64.decode(ciphertext, Base64.NO_WRAP)
+            if (combined.size <= 12) return null
+            val iv = combined.copyOfRange(0, 12)
+            val body = combined.copyOfRange(12, combined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(body), Charsets.UTF_8)
+        } catch (_: Exception) {
+            null
         }
     }
 

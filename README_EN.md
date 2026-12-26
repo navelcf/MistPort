@@ -35,8 +35,8 @@ Your Cloudflare API Token and UUIDs stay strictly on your own device and **never
 
 - **Multi-Account Worker Lifecycle Manager**:
   - Connect and switch between multiple Cloudflare accounts (automatic duplicate-account deduplication);
-  - Create new Workers, edit existing nodes in place (switch domain mode, change UUID, toggle fallback ProxyIP), or delete nodes safely — strictly filtered to MistPort nodes;
-  - **Automatic In-Place Kernel Upgrades**: When importing an API Token, MistPort detects older MistPort Worker scripts in your account and smoothly upgrades them in place while **preserving your existing UUID, ProxyIP, and custom domain bindings**.
+  - Create new Workers, edit existing nodes in place (switch domain mode, change UUID, toggle fallback ProxyIP), or delete nodes safely — strictly matching explicit `MISTPORT=1` nodes so other workers are never touched;
+  - **Automatic In-Place Kernel Upgrades**: When importing an API Token, MistPort detects older MistPort Worker scripts and smoothly upgrades them while **preserving your UUID, ProxyIP, extra plain-text variables, and custom domain bindings** (automatically skipping any worker with custom secret/resource bindings).
 - **Two Flexible Domain Modes + Built-in Guides**:
   - **Custom Domain (443 TLS — Recommended)**: Full HTTPS disguise with negligible hardware-accelerated overhead; includes a built-in 3-step domain onboarding guide.
   - **Free `workers.dev` (Port 80 HTTP)**: Zero-cost setup with automatic `workers.dev` subdomain initialization for brand-new Cloudflare accounts.
@@ -157,7 +157,7 @@ Target Websites (Google / YouTube / X / GitHub / etc.)
 ## Privacy & Security
 
 - **Open & Auditable Client**: Inspect every line of `flutter_app/` and `worker_template.js` directly in this repository.
-- **Credentials Stay Strictly Local**: Added Cloudflare API Tokens are saved only in your device's private app directory so you can manage multiple accounts and auto-upgrade workers, talk directly to `https://api.cloudflare.com`, **never pass through third-party servers**, and can be removed locally with one tap.
+- **Credentials Encrypted Locally & Never Uploaded**: Added Cloudflare API Tokens and session tokens are stored strictly in your device's private app directory using OS-native encryption (Windows DPAPI per-user / Android KeyStore AES-256-GCM), talk directly to `https://api.cloudflare.com`, **never pass through third-party servers**, and can be removed locally with one tap.
 - **Zero Telemetry & Zero Ads**: No analytics SDKs, no tracking, and no logging of your domains, UUIDs, or traffic.
 - **You Own Your Infrastructure**: Your Worker runs in your own Cloudflare account and strictly authenticates every proxy session against your private 16-byte UUID. You can rotate the UUID or delete the Worker anytime.
 - **Minimal GitHub Verification**: GitHub Device Flow is only used if you opt in to the Cloud Route Pool. OAuth tokens are never exposed in plaintext on the client.

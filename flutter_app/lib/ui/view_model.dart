@@ -357,7 +357,10 @@ class AppViewModel extends ChangeNotifier {
   Future<bool> unlockByStar({bool openBrowser = true}) async {
     var opened = false;
     if (openBrowser) {
-      opened = await openExternalUrl(AppConfig.githubRepoUrl);
+      opened = await openExternalUrl(
+        AppConfig.githubRepoUrl,
+        allowedHosts: const {'github.com'},
+      );
     }
     starUnlocked = true;
     notifyListeners();
@@ -805,7 +808,7 @@ class AppViewModel extends ChangeNotifier {
       notifyListeners();
 
       await refreshAccountWorkers(accountId: selectedAccountId);
-      final upgradedCount = await _autoUpgradeOutdatedWorkers(
+      final (:upgraded, :skipped) = await _autoUpgradeOutdatedWorkers(
         accountId: selectedAccountId,
       );
       // 重装新版或新导入 Token 时，若工作台尚无活跃节点且账号下已有 MistPort 节点，顺手直接接管最新节点
@@ -817,12 +820,24 @@ class AppViewModel extends ChangeNotifier {
       }
       await _persistCache();
 
-      final upgradeNote = upgradedCount > 0
-          ? s.t(
-              '，并已自动将 $upgradedCount 个旧版节点平滑升级至最新内核（UUID 与域名不变）',
-              ', and auto-upgraded $upgradedCount outdated worker(s) in place (UUID & domain unchanged)',
-            )
-          : '';
+      final upgradeBuf = StringBuffer();
+      if (upgraded > 0) {
+        upgradeBuf.write(
+          s.t(
+            '，并已自动将 $upgraded 个旧版节点平滑升级至最新内核（UUID 与域名不变）',
+            ', and auto-upgraded $upgraded outdated worker(s) in place (UUID & domain unchanged)',
+          ),
+        );
+      }
+      if (skipped > 0) {
+        upgradeBuf.write(
+          s.t(
+            '；另有 $skipped 个含自定义机密或资源绑定的节点已跳过自动升级以防丢失配置',
+            '; skipped $skipped worker(s) with custom secret/resource bindings to preserve them',
+          ),
+        );
+      }
+      final upgradeNote = upgradeBuf.toString();
 
       if (addedCount == 0 && duplicateCount > 0) {
         return (
@@ -864,30 +879,44 @@ class AppViewModel extends ChangeNotifier {
     await _persistCache();
   }
 
-  /// 自动检测并原地升级当前账号下脚本版本落后的 MistPort Worker（只更新代码并保留原 UUID / PROXYIP / 域名）。
-  Future<int> _autoUpgradeOutdatedWorkers({String? accountId}) async {
+  /// 自动检测并原地升级当前账号下脚本版本落后的显式 MistPort Worker：
+  /// 只升级无不可回写机密/资源绑定的节点，其余安全跳过并提示，绝不丢弃用户绑定。
+  Future<({int upgraded, int skipped})> _autoUpgradeOutdatedWorkers({
+    String? accountId,
+  }) async {
     final targetId = accountId ?? selectedAccountId;
-    if (targetId == null) return 0;
+    if (targetId == null) return (upgraded: 0, skipped: 0);
     final idx = savedAccounts.indexWhere((a) => a.accountId == targetId);
-    if (idx == -1) return 0;
+    if (idx == -1) return (upgraded: 0, skipped: 0);
     final acc = savedAccounts[idx];
     final outdated = acc.workers
         .where((w) => w.templateVersion != AppConfig.workerTemplateVersion)
         .toList();
-    if (outdated.isEmpty) return 0;
+    if (outdated.isEmpty) return (upgraded: 0, skipped: 0);
+
+    var skipped = 0;
+    final eligible = <CfWorkerItem>[];
+    for (final w in outdated) {
+      if (!w.canAutoUpgrade) {
+        skipped += 1;
+      } else {
+        eligible.add(w);
+      }
+    }
+    if (eligible.isEmpty) return (upgraded: 0, skipped: skipped);
 
     String jsCode;
     try {
       jsCode = await rootBundle.loadString('assets/worker_template.js');
     } catch (_) {
-      return 0;
+      return (upgraded: 0, skipped: skipped);
     }
 
     var upgraded = 0;
     final updatedNames = <String>{};
-    for (final w in outdated) {
+    for (final w in eligible) {
       try {
-        await _api.upgradeWorkerScript(
+        final ok = await _api.upgradeWorkerScript(
           apiToken: acc.apiToken,
           accountId: acc.accountId,
           scriptName: w.scriptName,
@@ -895,8 +924,12 @@ class AppViewModel extends ChangeNotifier {
           userUuid: w.uuid,
           proxyIp: w.proxyIp,
         );
-        upgraded += 1;
-        updatedNames.add(w.scriptName);
+        if (ok) {
+          upgraded += 1;
+          updatedNames.add(w.scriptName);
+        } else {
+          skipped += 1;
+        }
       } catch (_) {
         // 单个节点升级失败不阻断账号导入，下次可手动修改重试
       }
@@ -918,7 +951,7 @@ class AppViewModel extends ChangeNotifier {
         notifyListeners();
       }
     }
-    return upgraded;
+    return (upgraded: upgraded, skipped: skipped);
   }
 
   /// 拉取当前账号下属于 MistPort 的节点 Worker（自动屏蔽账号里其他用途的业务 Worker）。

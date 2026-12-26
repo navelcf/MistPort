@@ -52,8 +52,12 @@ class _NoticeSheetBodyState extends State<_NoticeSheetBody> {
     });
   }
 
-  Future<void> _openLink(String url, String label) async {
-    final opened = await openExternalUrl(url);
+  Future<void> _openLink(
+    String url,
+    String label, {
+    Set<String>? allowedHosts = const {'github.com'},
+  }) async {
+    final opened = await openExternalUrl(url, allowedHosts: allowedHosts);
     if (!mounted) return;
     if (!opened) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -238,7 +242,11 @@ class _NoticeSheetBodyState extends State<_NoticeSheetBody> {
                         if (hasNewer) ...[
                           const SizedBox(height: 10),
                           FilledButton.icon(
-                            onPressed: () => _openLink(_latest!.htmlUrl, 'Release'),
+                            onPressed: () => _openLink(
+                              _latest!.htmlUrl,
+                              'Release',
+                              allowedHosts: const {'github.com'},
+                            ),
                             style: FilledButton.styleFrom(
                               minimumSize: const Size.fromHeight(40),
                             ),

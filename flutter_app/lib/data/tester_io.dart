@@ -7,12 +7,26 @@ import 'dart:typed_data';
 import 'models.dart';
 import 'node_generator.dart';
 
+typedef SocketOpener = Future<Socket> Function(
+  String ip,
+  int port,
+  String sniHost,
+  bool useTls,
+  Duration timeout,
+);
+
 /// Worker 健康检测（200 OK）与优选节点并发端到端测速（Android / Windows 原生 dart:io）。
 class TesterService {
+  TesterService({this.socketOpener});
+
+  final SocketOpener? socketOpener;
+
   static const _browserUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
       'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
+  /// 建立 TCP（及严格校验证书的 TLS）连接：
+  /// 绝不跳过证书验证，防止恶意/被劫持候选节点在测速阶段窃取真实 UUID。
   Future<Socket> _openSocket(
     String ip,
     int port,
@@ -20,13 +34,20 @@ class TesterService {
     bool useTls,
     Duration timeout,
   ) async {
+    if (socketOpener != null) {
+      return socketOpener!(ip, port, sniHost, useTls, timeout);
+    }
     final raw = await Socket.connect(ip, port, timeout: timeout);
     if (!useTls) return raw;
-    return SecureSocket.secure(
-      raw,
-      host: sniHost,
-      onBadCertificate: (_) => true,
-    ).timeout(timeout);
+    try {
+      return await SecureSocket.secure(
+        raw,
+        host: sniHost,
+      ).timeout(timeout);
+    } catch (_) {
+      raw.destroy();
+      rethrow;
+    }
   }
 
   Future<HealthResult> checkWorkerHealth({
@@ -263,6 +284,24 @@ class TesterService {
         ip: ip,
         ok: false,
         detail: firstLine.isEmpty ? '无有效响应' : firstLine,
+      );
+    } on HandshakeException {
+      return SpeedResult(
+        address: entry.address,
+        port: entry.port,
+        remark: entry.remark,
+        ip: ip,
+        ok: false,
+        detail: 'TLS 证书校验失败',
+      );
+    } on TlsException {
+      return SpeedResult(
+        address: entry.address,
+        port: entry.port,
+        remark: entry.remark,
+        ip: ip,
+        ok: false,
+        detail: 'TLS 握手异常',
       );
     } on TimeoutException {
       return SpeedResult(

@@ -4,6 +4,7 @@ import 'dart:io';
 import '../config.dart';
 import 'models.dart';
 import 'node_generator.dart';
+import 'worker_matcher.dart';
 
 class CloudflareApiException implements Exception {
   const CloudflareApiException(this.message);
@@ -196,18 +197,7 @@ class CloudflareApiService {
     }
   }
 
-  static final _uuidRegex = RegExp(
-    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
-    caseSensitive: false,
-  );
-  static const _excludedBindingNames = {
-    'SESSION_SECRET',
-    'PRESETS_KV',
-    'ADMIN_SECRET',
-    'GITHUB_CLIENT_ID',
-  };
-
-  /// 拉取账号下由 MistPort 部署（或兼容带标准 UUID 变量）的节点 Worker，自动屏蔽其他业务 Worker 防误删。
+  /// 严格只拉取带显式 `MISTPORT=1` 标记的节点 Worker，绝不误认或误改账号里其他业务 Worker。
   Future<List<CfWorkerItem>> listMistPortWorkers(
     String apiToken,
     String accountId, {
@@ -261,42 +251,18 @@ class CloudflareApiService {
           );
           final res = settingsResp['result'] as Map<String, dynamic>?;
           final bindings = (res?['bindings'] as List?) ?? const [];
-
-          var hasMistPortTag = false;
-          var uuidVal = '';
-          var proxyIpVal = '';
-          var tplVer = '';
-          for (final b in bindings) {
-            if (b is! Map<String, dynamic>) continue;
-            final bName = (b['name'] ?? '').toString();
-            if (_excludedBindingNames.contains(bName)) {
-              return null;
-            }
-            if (b['type'] == 'plain_text') {
-              final text = (b['text'] ?? '').toString().trim();
-              if (bName == 'MISTPORT' && text == '1') {
-                hasMistPortTag = true;
-              } else if (bName == 'UUID') {
-                uuidVal = text.toLowerCase();
-              } else if (bName == 'PROXYIP') {
-                proxyIpVal = text;
-              } else if (bName == 'MISTPORT_TPL') {
-                tplVer = text;
-              }
-            }
-          }
-
-          final isNode = hasMistPortTag || _uuidRegex.hasMatch(uuidVal);
-          if (!isNode || uuidVal.isEmpty) return null;
+          final audit = classifyWorkerBindings(bindings);
+          if (!audit.isMistPortNode) return null;
 
           return CfWorkerItem(
             scriptName: name,
-            uuid: uuidVal,
-            proxyIp: proxyIpVal,
+            uuid: audit.uuid,
+            proxyIp: audit.proxyIp,
             customDomains: domainsByService[name] ?? const [],
             workersDevHost: sub.isNotEmpty ? '$name.$sub.workers.dev' : '',
             modifiedOn: modifiedOn,
-            templateVersion: tplVer,
+            templateVersion: audit.templateVersion,
+            canAutoUpgrade: audit.canSafeAutoUpgrade,
           );
         } catch (_) {
           return null;
@@ -321,8 +287,10 @@ class CloudflareApiService {
     );
   }
 
-  /// 仅原地升级已有 MistPort Worker 的内核脚本与版本标记，100% 保留原有 UUID、PROXYIP 与域名绑定。
-  Future<void> upgradeWorkerScript({
+  /// 仅原地升级已有显式 MistPort Worker 的内核脚本与版本标记：
+  /// 升级前复核最新 settings，完整保留所有额外 plain_text 绑定；
+  /// 若发现非 MistPort 节点或存在不可回写的机密/资源绑定，返回 false 跳过升级绝不丢弃绑定。
+  Future<bool> upgradeWorkerScript({
     required String apiToken,
     required String accountId,
     required String scriptName,
@@ -330,14 +298,29 @@ class CloudflareApiService {
     required String userUuid,
     required String proxyIp,
   }) async {
+    final settingsResp = await _request(
+      apiToken,
+      'GET',
+      '/accounts/$accountId/workers/scripts/$scriptName/settings',
+    );
+    final res = settingsResp['result'] as Map<String, dynamic>?;
+    final existingBindings = (res?['bindings'] as List?) ?? const [];
+    final mergedBindings = buildUpgradedBindings(
+      existingBindings: existingBindings,
+      userUuid: userUuid,
+      proxyIp: proxyIp,
+      templateVersion: AppConfig.workerTemplateVersion,
+    );
+    if (mergedBindings == null) return false;
+
     await _uploadScript(
       apiToken: apiToken,
       accountId: accountId,
       scriptName: scriptName,
       jsCode: jsCode,
-      userUuid: userUuid,
-      proxyIp: proxyIp,
+      bindings: mergedBindings,
     );
+    return true;
   }
 
   Future<void> _uploadScript({
@@ -345,17 +328,8 @@ class CloudflareApiService {
     required String accountId,
     required String scriptName,
     required String jsCode,
-    required String userUuid,
-    required String proxyIp,
+    required List<Map<String, String>> bindings,
   }) async {
-    final bindings = <Map<String, String>>[
-      {'type': 'plain_text', 'name': 'MISTPORT', 'text': '1'},
-      {'type': 'plain_text', 'name': 'MISTPORT_TPL', 'text': AppConfig.workerTemplateVersion},
-      {'type': 'plain_text', 'name': 'UUID', 'text': userUuid},
-      if (proxyIp.trim().isNotEmpty)
-        {'type': 'plain_text', 'name': 'PROXYIP', 'text': proxyIp.trim()},
-    ];
-
     final metadata = jsonEncode({
       'main_module': 'worker.js',
       'compatibility_date': '2025-01-01',
@@ -394,13 +368,19 @@ class CloudflareApiService {
     required String customHostname,
     required String existingSubdomain,
   }) async {
+    final bindings = <Map<String, String>>[
+      {'type': 'plain_text', 'name': 'MISTPORT', 'text': '1'},
+      {'type': 'plain_text', 'name': 'MISTPORT_TPL', 'text': AppConfig.workerTemplateVersion},
+      {'type': 'plain_text', 'name': 'UUID', 'text': userUuid},
+      if (proxyIp.trim().isNotEmpty)
+        {'type': 'plain_text', 'name': 'PROXYIP', 'text': proxyIp.trim()},
+    ];
     await _uploadScript(
       apiToken: apiToken,
       accountId: accountId,
       scriptName: scriptName,
       jsCode: jsCode,
-      userUuid: userUuid,
-      proxyIp: proxyIp,
+      bindings: bindings,
     );
 
     if (isCustomDomain) {

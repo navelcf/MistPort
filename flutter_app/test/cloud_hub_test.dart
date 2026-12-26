@@ -61,7 +61,7 @@ class _FakeCfApi extends CloudflareApiService {
   final List<String> upgradedScripts = [];
 
   @override
-  Future<void> upgradeWorkerScript({
+  Future<bool> upgradeWorkerScript({
     required String apiToken,
     required String accountId,
     required String scriptName,
@@ -70,6 +70,7 @@ class _FakeCfApi extends CloudflareApiService {
     required String proxyIp,
   }) async {
     upgradedScripts.add('$accountId/$scriptName:$userUuid');
+    return true;
   }
 
   @override
@@ -483,6 +484,7 @@ void main() {
               customDomains: ['node.alice.com'],
               workersDevHost: 'edge.alice.workers.dev',
               templateVersion: '', // 旧版无模板标记 -> 导入 Token 时自动无感升级
+              canAutoUpgrade: true,
             ),
           ],
           'acc-2': [],

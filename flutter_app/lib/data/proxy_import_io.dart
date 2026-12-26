@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 
 import 'proxy_clients.dart';
 import 'proxy_import_result.dart';
+import 'url_validator.dart';
+import 'win_shell_execute.dart';
 
 const _channel = MethodChannel('mistport/native');
 
@@ -220,12 +222,13 @@ ClientOs? _currentOs() {
   return null;
 }
 
-/// 桌面端唤起自定义 scheme：Windows 走 cmd start，macOS 走 open，Linux 走 xdg-open。
+/// 桌面端唤起自定义 scheme：Windows 走原生 ShellExecuteW（绕过 cmd.exe，防止 `&` 截断或命令注入），
+/// macOS 走 open，Linux 走 xdg-open。
 Future<bool> _openUriDesktop(String uri) async {
+  if (!isSafeProxyImportUri(uri)) return false;
   try {
     if (Platform.isWindows) {
-      final res = await Process.run('cmd', ['/c', 'start', '', uri]);
-      return res.exitCode == 0;
+      return shellExecuteOpen(uri);
     }
     if (Platform.isMacOS) {
       final res = await Process.run('open', [uri]);

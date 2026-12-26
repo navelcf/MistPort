@@ -233,7 +233,10 @@ class _StarUnlockDialogBodyState extends State<_StarUnlockDialogBody> {
                                       await Clipboard.setData(
                                         ClipboardData(text: session.userCode),
                                       );
-                                      await openExternalUrl(session.verificationUri);
+                                      await openExternalUrl(
+                                        session.verificationUri,
+                                        allowedHosts: const {'github.com'},
+                                      );
                                     },
                                     icon: const Icon(AppIcons.copy, size: 15),
                                     label: Text(
@@ -250,7 +253,10 @@ class _StarUnlockDialogBodyState extends State<_StarUnlockDialogBody> {
                       const SizedBox(height: 10),
                     ],
                     OutlinedButton.icon(
-                      onPressed: () => openExternalUrl(AppConfig.githubRepoUrl),
+                      onPressed: () => openExternalUrl(
+                        AppConfig.githubRepoUrl,
+                        allowedHosts: const {'github.com'},
+                      ),
                       icon: Icon(AppIcons.starProject, size: 16, color: starColor),
                       label: Text(s.starOpenRepoBtn),
                     ),
