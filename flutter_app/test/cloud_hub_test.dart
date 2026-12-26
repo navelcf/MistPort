@@ -1,7 +1,9 @@
+import 'package:cf_proxy/config.dart';
 import 'package:cf_proxy/data/cf_api_service.dart';
 import 'package:cf_proxy/data/hub_service.dart';
 import 'package:cf_proxy/data/local_cache.dart';
 import 'package:cf_proxy/data/models.dart';
+import 'package:cf_proxy/data/release_checker.dart';
 import 'package:cf_proxy/ui/view_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -56,6 +58,19 @@ class _FakeCfApi extends CloudflareApiService {
   Map<String, List<CfAccount>> accountsByToken = {};
   Map<String, List<CfWorkerItem>> workersByAcc = {};
   final List<String> deletedScripts = [];
+  final List<String> upgradedScripts = [];
+
+  @override
+  Future<void> upgradeWorkerScript({
+    required String apiToken,
+    required String accountId,
+    required String scriptName,
+    required String jsCode,
+    required String userUuid,
+    required String proxyIp,
+  }) async {
+    upgradedScripts.add('$accountId/$scriptName:$userUuid');
+  }
 
   @override
   Future<List<CfAccount>> inspectAccounts(
@@ -429,6 +444,7 @@ void main() {
     });
 
     test('Multi-account deduplication, worker listing, editing state and deletion', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
       final cache = _MemoryCache();
       final hub = _FakeHubService();
       final cfApi = _FakeCfApi()
@@ -466,6 +482,7 @@ void main() {
               proxyIp: AppViewModel.defaultProxyFallbackPool,
               customDomains: ['node.alice.com'],
               workersDevHost: 'edge.alice.workers.dev',
+              templateVersion: '', // 旧版无模板标记 -> 导入 Token 时自动无感升级
             ),
           ],
           'acc-2': [],
@@ -478,12 +495,26 @@ void main() {
         hubConfiguredOverride: true,
       );
 
-      // 1) 添加第一个账号
+      // 1) 添加第一个账号：自动升级旧版 Worker 内核并接管活跃节点
       final r1 = await vm.addOrUpdateCfAccount('tok-a1');
       expect(r1.ok, isTrue);
       expect(r1.duplicate, isFalse);
       expect(vm.savedAccounts.length, 1);
       expect(vm.currentSavedAccount!.workers.length, 1);
+      expect(
+        cfApi.upgradedScripts,
+        ['acc-1/edge:11111111-2222-3333-4444-555555555555'],
+      );
+      expect(
+        vm.currentSavedAccount!.workers.first.templateVersion,
+        AppConfig.workerTemplateVersion,
+      );
+      expect(vm.activeHost, 'node.alice.com');
+
+      // 语义版本比较
+      expect(compareAppVersions('1.0.8', '1.0.7'), greaterThan(0));
+      expect(compareAppVersions('v1.0.7', '1.0.7'), 0);
+      expect(compareAppVersions('1.0.6', '1.0.7'), lessThan(0));
 
       // 2) 添加同一账号的新 Token -> 自动去重并提示 duplicate
       final r2 = await vm.addOrUpdateCfAccount('tok-a2');

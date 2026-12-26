@@ -23,6 +23,7 @@ class CfWorkerItem {
     this.customDomains = const [],
     this.workersDevHost = '',
     this.modifiedOn = '',
+    this.templateVersion = '',
   });
 
   final String scriptName;
@@ -31,6 +32,7 @@ class CfWorkerItem {
   final List<String> customDomains;
   final String workersDevHost;
   final String modifiedOn;
+  final String templateVersion;
 
   String get preferredHost =>
       customDomains.isNotEmpty ? customDomains.first : workersDevHost;
@@ -39,6 +41,20 @@ class CfWorkerItem {
 
   bool get hasProxyFallback => proxyIp.trim().isNotEmpty;
 
+  CfWorkerItem copyWith({
+    String? templateVersion,
+    String? modifiedOn,
+  }) =>
+      CfWorkerItem(
+        scriptName: scriptName,
+        uuid: uuid,
+        proxyIp: proxyIp,
+        customDomains: customDomains,
+        workersDevHost: workersDevHost,
+        modifiedOn: modifiedOn ?? this.modifiedOn,
+        templateVersion: templateVersion ?? this.templateVersion,
+      );
+
   Map<String, dynamic> toJson() => {
         'scriptName': scriptName,
         'uuid': uuid,
@@ -46,6 +62,7 @@ class CfWorkerItem {
         'customDomains': customDomains,
         'workersDevHost': workersDevHost,
         'modifiedOn': modifiedOn,
+        'templateVersion': templateVersion,
       };
 
   factory CfWorkerItem.fromJson(Map<String, dynamic> json) => CfWorkerItem(
@@ -59,6 +76,8 @@ class CfWorkerItem {
         workersDevHost:
             (json['workersDevHost'] ?? json['workers_dev_host'] ?? '').toString(),
         modifiedOn: (json['modifiedOn'] ?? json['modified_on'] ?? '').toString(),
+        templateVersion:
+            (json['templateVersion'] ?? json['template_version'] ?? '').toString(),
       );
 }
 

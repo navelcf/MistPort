@@ -805,15 +805,32 @@ class AppViewModel extends ChangeNotifier {
       notifyListeners();
 
       await refreshAccountWorkers(accountId: selectedAccountId);
+      final upgradedCount = await _autoUpgradeOutdatedWorkers(
+        accountId: selectedAccountId,
+      );
+      // 重装新版或新导入 Token 时，若工作台尚无活跃节点且账号下已有 MistPort 节点，顺手直接接管最新节点
+      if (activeHost == null) {
+        final existingWorkers = currentSavedAccount?.workers ?? const [];
+        if (existingWorkers.isNotEmpty) {
+          useWorker(existingWorkers.first);
+        }
+      }
       await _persistCache();
+
+      final upgradeNote = upgradedCount > 0
+          ? s.t(
+              '，并已自动将 $upgradedCount 个旧版节点平滑升级至最新内核（UUID 与域名不变）',
+              ', and auto-upgraded $upgradedCount outdated worker(s) in place (UUID & domain unchanged)',
+            )
+          : '';
 
       if (addedCount == 0 && duplicateCount > 0) {
         return (
           ok: true,
           duplicate: true,
           message: s.t(
-            '该 Cloudflare 账号已存在（已自动更新 Token 并刷新节点列表）。',
-            'This Cloudflare account already exists (Token & workers refreshed).',
+            '该 Cloudflare 账号已存在（已自动更新 Token 并刷新节点列表$upgradeNote）。',
+            'This Cloudflare account already exists (Token & workers refreshed$upgradeNote).',
           ),
         );
       }
@@ -821,8 +838,8 @@ class AppViewModel extends ChangeNotifier {
         ok: true,
         duplicate: false,
         message: s.t(
-          '已成功添加 $addedCount 个 Cloudflare 账号！',
-          'Added $addedCount Cloudflare account(s)!',
+          '已成功添加 $addedCount 个 Cloudflare 账号$upgradeNote！',
+          'Added $addedCount Cloudflare account(s)$upgradeNote!',
         ),
       );
     } catch (e) {
@@ -845,6 +862,63 @@ class AppViewModel extends ChangeNotifier {
     }
     notifyListeners();
     await _persistCache();
+  }
+
+  /// 自动检测并原地升级当前账号下脚本版本落后的 MistPort Worker（只更新代码并保留原 UUID / PROXYIP / 域名）。
+  Future<int> _autoUpgradeOutdatedWorkers({String? accountId}) async {
+    final targetId = accountId ?? selectedAccountId;
+    if (targetId == null) return 0;
+    final idx = savedAccounts.indexWhere((a) => a.accountId == targetId);
+    if (idx == -1) return 0;
+    final acc = savedAccounts[idx];
+    final outdated = acc.workers
+        .where((w) => w.templateVersion != AppConfig.workerTemplateVersion)
+        .toList();
+    if (outdated.isEmpty) return 0;
+
+    String jsCode;
+    try {
+      jsCode = await rootBundle.loadString('assets/worker_template.js');
+    } catch (_) {
+      return 0;
+    }
+
+    var upgraded = 0;
+    final updatedNames = <String>{};
+    for (final w in outdated) {
+      try {
+        await _api.upgradeWorkerScript(
+          apiToken: acc.apiToken,
+          accountId: acc.accountId,
+          scriptName: w.scriptName,
+          jsCode: jsCode,
+          userUuid: w.uuid,
+          proxyIp: w.proxyIp,
+        );
+        upgraded += 1;
+        updatedNames.add(w.scriptName);
+      } catch (_) {
+        // 单个节点升级失败不阻断账号导入，下次可手动修改重试
+      }
+    }
+
+    if (updatedNames.isNotEmpty) {
+      final latestIdx = savedAccounts.indexWhere((a) => a.accountId == targetId);
+      if (latestIdx != -1) {
+        final copy = [...savedAccounts];
+        copy[latestIdx] = copy[latestIdx].copyWith(
+          workers: [
+            for (final w in copy[latestIdx].workers)
+              updatedNames.contains(w.scriptName)
+                  ? w.copyWith(templateVersion: AppConfig.workerTemplateVersion)
+                  : w,
+          ],
+        );
+        savedAccounts = copy;
+        notifyListeners();
+      }
+    }
+    return upgraded;
   }
 
   /// 拉取当前账号下属于 MistPort 的节点 Worker（自动屏蔽账号里其他用途的业务 Worker）。

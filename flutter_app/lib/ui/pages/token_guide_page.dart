@@ -82,70 +82,70 @@ class TokenGuidePage extends StatelessWidget {
                           const SizedBox(height: 14),
                           _GuideCard(
                             step: '01',
-                            title: en ? 'Open API Tokens' : '进入 API 令牌页面',
+                            title: en
+                                ? 'Sign In & Switch Language (Optional)'
+                                : '登录后台并切换为中文界面',
                             lines: en
                                 ? const [
                                     'Sign in to Cloudflare Dashboard (dash.cloudflare.com).',
-                                    'Click your Avatar at the top-right → Profile / Settings.',
-                                    'Select "API Tokens" on the left sidebar → click "Create Token".',
+                                    'Click your Avatar at the top-right → Settings / Profile.',
+                                    'Under the "General" tab, you can switch the interface language to Chinese (or your preferred language) for easier setup.',
                                   ]
                                 : const [
                                     '浏览器登录 Cloudflare 官网后台（dash.cloudflare.com）。',
-                                    '点击页面右上角你的「头像」图标 → 在下拉菜单中选择「设置（Profile / Settings）」。',
-                                    '在左侧菜单点击「API 令牌（API Tokens）」→ 点击蓝色按钮「创建令牌（Create Token）」。',
+                                    '点击页面右上角你的「头像」图标 → 点击「设置（Settings）」。',
+                                    '在「General（常规）」界面中可以将语言调整为「简体中文」，后续步骤全部都是中文，更加直观。',
                                   ],
                           ),
                           const SizedBox(height: 12),
                           _GuideCard(
                             step: '02',
                             title: en
-                                ? 'Choose "Edit Cloudflare Workers"'
-                                : '选择「编辑 Cloudflare Workers」模板',
+                                ? 'Open API Credentials → API Tokens'
+                                : '进入「API 凭据」→「API 令牌」',
                             lines: en
                                 ? const [
-                                    'Find the "Edit Cloudflare Workers" template.',
-                                    'Click "Use template" on the right.',
-                                    'Keep all pre-selected Workers permissions untouched.',
+                                    'In the left sidebar, find "API Credentials" and expand the dropdown.',
+                                    'Select "API Tokens" → click the blue "Create Token" button.',
                                   ]
                                 : const [
-                                    '在模板列表中找到「编辑 Cloudflare Workers（Edit Cloudflare Workers）」。',
-                                    '点击该行最右侧的「使用模板（Use template）」按钮。',
-                                    '此时权限项已自动勾选好 Workers 脚本编辑与账户读取，无需手动修改权限列表。',
+                                    '在左侧菜单找到「API 凭据（API Credentials）」，点击展开下拉列表，选中「API 令牌（API Tokens）」。',
+                                    '点击蓝色按钮「创建令牌（Create Token）」。',
                                   ],
                           ),
                           const SizedBox(height: 12),
                           _GuideCard(
                             step: '03',
                             title: en
-                                ? 'Set Account Resources'
-                                : '配置「账户策略（Account Resources）」',
+                                ? 'Name Token & Select "Edit Cloudflare Workers"'
+                                : '填写令牌名称并选择「编辑 Cloudflare Workers」策略',
                             lines: en
                                 ? const [
-                                    'Scroll to "Account Resources".',
-                                    'Keep "Include", then pick your own account name (or "All accounts").',
+                                    'Enter any Token Name you like (e.g. "MistPort").',
+                                    'In the "Policy" list below, directly select "Edit Cloudflare Workers" (no separate template button is needed in the new dashboard).',
                                   ]
                                 : const [
-                                    '向下滚动找到「编辑 账户 策略」卡片。',
-                                    '保持左侧为「包括」，点击右侧下拉框，选择你自己的账户名称（例如 xxx@gmail.com\'s Account），或选「所有账户」。',
+                                    '在顶部的「令牌名称」中随便填写一个方便识别的名字（例如 MistPort）。',
+                                    '在下方「策略」列表中直接点选「编辑 Cloudflare Workers」（新版后台已取消老版“使用模板”按钮，直接选该策略即可）。',
                                   ],
                           ),
                           const SizedBox(height: 12),
                           _GuideCard(
                             step: '04',
                             title: en
-                                ? 'Set Zone Resources (Important!)'
-                                : '配置「区域策略（Zone Resources）」——避坑重点！',
+                                ? 'Configure Zone, Account & User Policies (Important!)'
+                                : '配置区域、账户与用户策略——避坑重点！',
                             accentColor: warnColor,
                             lines: en
                                 ? const [
-                                    'In Cloudflare, a "Zone" means a custom domain managed in your account.',
-                                    'If you own a custom domain: pick "Specific zone" → select your domain, or pick "All zones".',
-                                    'If you have NO domain (using free workers.dev): switch from "Specific zone" to "All zones" (or click the red trash icon to remove Zone policy), otherwise the red error box blocks creation.',
+                                    'Account Resources: keep "Include" and select your account (or "All accounts").',
+                                    'Zone Resources ("Zone" = custom domain): if you own a domain, choose "Specific zone" → your domain (or "All zones"). If you have NO domain and only use free workers.dev, switch to "All zones" (or delete the Zone policy card) so the red error box does not block creation.',
+                                    'User policy (if shown), Token TTL ("No expiration"), and IP filtering can stay at their default values.',
                                   ]
                                 : const [
-                                    'Cloudflare 中的「区域（Zone）」指的就是你托管在 CF 上的自定义域名。',
-                                    '情况 A（你有自己的域名，打算绑自定义域名）：选「特定区域」并在右侧选你的域名，或直接选「所有区域」。',
-                                    '情况 B（你没有域名，只用免费 workers.dev）：不要停留在「特定区域」（否则下方会报红框提示无法提交），请直接下拉改成「所有区域」，或点该卡片右上角红色垃圾桶删掉区域策略。',
+                                    '账户策略（Account）：保持「包括」，选择你自己的账户名称或「所有账户」。',
+                                    '区域策略（Zone，即托管域名）：有自己的域名可选「特定区域」→ 你的域名，或直接选「所有区域」；如果没有域名、只用免费 workers.dev，请务必改成「所有区域」（或删掉区域策略），不要停留在空的「特定区域」否则会报红框无法提交。',
+                                    '用户策略（如页面出现）保持默认即可；令牌过期时间默认「无过期时间」，客户端 IP 过滤留空即可。',
                                   ],
                           ),
                           const SizedBox(height: 12),
@@ -154,17 +154,50 @@ class TokenGuidePage extends StatelessWidget {
                             title: en ? 'Create & Copy Your Token' : '生成并复制 Token',
                             lines: en
                                 ? const [
-                                    'Scroll to the bottom and click "Continue to summary".',
-                                    'Click "Create Token".',
-                                    'Copy the token string (shown only once), return to MistPort, paste it, and tap "Load Account & Zones".',
+                                    'Scroll to the bottom and click "Continue to summary" → "Create Token".',
+                                    'Copy the token string (shown only once), return to MistPort, paste it, and tap "Add Account".',
                                   ]
                                 : const [
-                                    '拉到页面最底部，点击「继续以显示摘要（Continue to summary）」。',
-                                    '点击「创建令牌（Create Token）」。',
-                                    '复制页面上出现的那一长串令牌文字（只显示一次），返回 MistPort 粘贴到输入框，点击「读取账号与域名」即可！',
+                                    '拉到页面最底部，点击右下角蓝色按钮「继续以显示摘要」→ 点击「创建令牌」。',
+                                    '立刻复制页面上出现的那一长串令牌文字（只显示一次），返回 MistPort 粘贴到输入框并连接即可！',
                                   ],
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 14),
+                          GlassCard(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(AppIcons.tip, color: okColor, size: 18),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        en
+                                            ? 'Tip for Brand-New Cloudflare Accounts'
+                                            : '新注册 Cloudflare 账号的初始化说明',
+                                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  en
+                                      ? 'Brand-new Cloudflare accounts normally need to visit "Compute → Workers & Pages" in the left sidebar once to initialize their workers.dev subdomain. MistPort already includes automatic initialization — no manual step is needed unless the app explicitly prompts you to initialize manually.'
+                                      : '全新注册的 Cloudflare 账号通常需要在控制台左侧点开一次「计算 → Workers 和 Pages」以完成初始化；不过本软件已经为你内置了自动初始化功能，平时无需担心，只有遇到弹窗明确提示需要初始化时，再去后台点开一次该界面即可。',
+                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                        color: cs.onSurfaceVariant,
+                                        height: 1.55,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
                           GlassCard(
                             padding: const EdgeInsets.all(16),
                             child: Column(

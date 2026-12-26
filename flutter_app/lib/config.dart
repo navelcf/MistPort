@@ -4,13 +4,22 @@ library;
 abstract final class AppConfig {
   static const appName = 'MistPort';
   static const appSubtitle = '雾港 · Cloudflare 边缘节点工作台';
-  static const appVersion = '1.0.7';
+  static const appVersion = '1.0.8';
+
+  /// 内置 worker_template.js 模板代号；每次修改 Worker 内核脚本时递增，
+  /// 导入 API Token 时将自动识别并平滑升级旧版节点（保留原有 UUID、ProxyIP 与域名绑定）。
+  static const workerTemplateVersion = '2';
 
   /// 你的 GitHub 仓库主页（点击「去 GitHub 点 Star」和反馈时会跳转到这里）
   static const githubRepoUrl = 'https://github.com/navelcf/MistPort';
 
   /// GitHub Issues 页面
   static const githubIssuesUrl = '$githubRepoUrl/issues';
+
+  /// GitHub Releases 下载页与最新版本检测接口
+  static const githubReleasesUrl = '$githubRepoUrl/releases';
+  static const githubLatestReleaseApi =
+      'https://api.github.com/repos/navelcf/MistPort/releases/latest';
 
   /// 云端精选服务地址（留空时仅使用本地默认线路与自选线路）
   static const hubBaseUrl = 'https://hub.thestewardly.com';

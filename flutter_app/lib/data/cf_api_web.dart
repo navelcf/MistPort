@@ -90,6 +90,17 @@ class CloudflareApiService {
     }
   }
 
+  Future<void> upgradeWorkerScript({
+    required String apiToken,
+    required String accountId,
+    required String scriptName,
+    required String jsCode,
+    required String userUuid,
+    required String proxyIp,
+  }) async {
+    // Web 本地预览模式暂不经由桥接静默覆写远端脚本，保持安全无副作用
+  }
+
   Future<String> deployAndBind({
     required String apiToken,
     required String accountId,

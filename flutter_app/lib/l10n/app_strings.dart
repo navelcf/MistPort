@@ -257,22 +257,41 @@ class S {
   String get cancel => t('取消', 'Cancel');
   String get confirmAdd => t('添加到列表', 'Add Route');
 
+  // 优选节点帮助说明
+  String get preferHelpTip => t('什么是优选节点？', 'What are Preferred Edge Routes?');
+  String get preferHelpTitle => t('关于「优选节点」', 'About Preferred Edge Routes');
+  String get preferHelpBody => t(
+        '优选节点决定了你的流量先经过哪个 Cloudflare 边缘入口，选得好能大幅提升晚高峰速度。\n\n'
+        '• 如果你自己有好用的优选 IP 或域名：点击右上角「+」按钮直接填写即可，App 会帮你并发测速并写入配置。\n\n'
+        '• 如果你不知道节点从哪来：完全不用操心！默认已内置一条免费公益起步线路；点击下方「云端优选 / 刷新优选」后，我们还会为你持续准备云端实测筛选的多地区优质节点。',
+        'Preferred edge routes choose which Cloudflare entry IP your traffic uses — picking a fast one greatly boosts speed.\n\n'
+        '• Have your own preferred IPs/domains? Tap "+" at the top-right to add them directly.\n\n'
+        '• Not sure where to find nodes? No worries! A free starter route is built in, and tapping "Cloud Routes" fetches regularly verified multi-region routes prepared for you.',
+      );
+
   // 公告与 Star
-  String get noticeTitle => t('欢迎使用 MistPort 雾港 v1.0', 'Welcome to MistPort v1.0');
+  String get noticeTitle => t('欢迎使用 MistPort 雾港', 'Welcome to MistPort');
   List<String> get noticeItems => isEn
       ? const [
           'Runs purely locally and connects directly to api.cloudflare.com — zero third-party relay.',
           'Includes a default community edge route, custom IP management, and free local speed testing.',
           'Star our GitHub repo to unlock the live cloud-verified multi-region edge route pool.',
+          'Not sure how to use MistPort? Read the full README guide on our GitHub repository first.',
           'Found a bug or have an idea? Open an Issue on GitHub anytime.',
         ]
       : const [
           '纯本地直连 Cloudflare 官方 API，零第三方服务器，不收集任何 Token。',
           '内置默认高速优选线路，免费开放手动管理优选 IP 与本机端到端并发测速。',
           '前往 GitHub 点一颗免费 Star，即可解锁持续更新的「云端多地区精选优选节点库」。',
+          '如果还不清楚怎么使用本软件，建议先去 GitHub 主页阅读完整的 README 图文说明。',
           '遇到任何问题或想要新功能，欢迎直接前往 GitHub 提交 Issue 反馈。',
         ];
-  String get feedbackHeader => t('问题反馈与项目主页', 'Feedback & Repository');
+  String get feedbackHeader => t('使用文档与问题反馈', 'Docs & Feedback');
+  String get readReadme => t('阅读 README', 'Read README');
+  String get checkUpdateBtn => t('检查更新', 'Check Update');
+  String get checkingUpdate => t('检查中...', 'Checking...');
+  String get downloadUpdateBtn => t('前往下载新版本', 'Download Update');
+  String get openReleasesBtn => t('打开 Releases 页', 'Open Releases');
   String get openIssues => t('GitHub 提 Issue', 'GitHub Issues');
   String get giveStar => t('支持一颗 Star', 'Star on GitHub');
   String get starModalBtn => t('去 GitHub 点 Star 并立即解锁', 'Star on GitHub & Unlock');

@@ -3,7 +3,7 @@
 # MistPort
 
 **A private, lightweight Cloudflare Workers edge deployment & route optimization workbench**  
-Built for Android and Windows: deploy your own Worker, manage preferred edge routes, benchmark real latency locally, and import configs into your favorite proxy clients in one clean app.
+Built for Android and Windows: manage multiple Cloudflare accounts, auto-upgrade legacy Worker scripts, benchmark real edge latency locally, and import configs into your favorite proxy clients in one clean app.
 
 [![Build Android & Windows](https://github.com/navelcf/MistPort/actions/workflows/build-apk.yml/badge.svg)](https://github.com/navelcf/MistPort/actions/workflows/build-apk.yml)
 ![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Windows-2563EB?style=flat-square)
@@ -20,36 +20,41 @@ Built for Android and Windows: deploy your own Worker, manage preferred edge rou
 
 ## What is MistPort?
 
-**MistPort** is **not** a shared proxy service or relay provider. It is a local-first workbench that helps you **deploy and manage your own Cloudflare Worker node under your own free Cloudflare account**.
+**MistPort** is **not** a shared proxy service or relay provider. It is a local-first workbench that helps you **deploy, update, and manage your own Cloudflare Worker nodes under your own free Cloudflare accounts**.
 
 With a minimal-scope Cloudflare API Token:
-1. MistPort talks **directly from your device to the official Cloudflare API**, deploying a transparent, open-source Worker script to your own account.
+1. MistPort talks **directly from your device to the official Cloudflare API**, managing only your MistPort Worker nodes (keeping your other Cloudflare workers completely untouched).
 2. Pair your Worker with low-latency Cloudflare edge routes and run **real end-to-end concurrent latency benchmarks** directly from your local network.
 3. Launch one-tap import into Clash Meta, v2rayNG, sing-box, FlClash, Clash Verge Rev, and more — or save `clash.yaml` for manual import.
 
-Your Cloudflare API Token stays strictly in memory on your own device and **never passes through any third-party server**.
+Your Cloudflare API Token and UUIDs stay strictly on your own device and **never pass through any third-party server**.
 
 ---
 
 ## Key Features
 
-- **One-Click Worker Deployment**: Automatically inspects your Cloudflare accounts and hosted zones, generates a random UUID, deploys the clean Worker script, and binds your domain.
-- **Flexible Domain Modes**:
-  - **Custom Domain (443 TLS — Recommended)**: Automatic subdomain binding with full TLS encryption for maximum stability.
-  - **Free `workers.dev` (Port 80 HTTP Fallback)**: Works out of the box even if you don't own a custom domain.
-- **Multi-Account Worker Management**: Connect one or multiple Cloudflare accounts (automatic duplicate-account detection), automatically list only your MistPort node workers (keeping your other Cloudflare workers untouched), and switch, update in-place, or delete nodes anytime.
-- **Built-in Fallback ProxyIP Toggle**: Enabled by default with multi-region community fallback pools and automatic failover so websites hosted behind Cloudflare also open smoothly (YouTube/Google remain direct); toggle off or enter custom ProxyIPs anytime.
-- **Read-Only Shared Node Mode**: Got a hostname and UUID from a friend? Connect manually from the bottom link without an API Token (read-only: test and export without modifying the remote Worker).
+- **Multi-Account Worker Lifecycle Manager**:
+  - Connect and switch between multiple Cloudflare accounts (automatic duplicate-account deduplication);
+  - Create new Workers, edit existing nodes in place (switch domain mode, change UUID, toggle fallback ProxyIP), or delete nodes safely — strictly filtered to MistPort nodes;
+  - **Automatic In-Place Kernel Upgrades**: When importing an API Token, MistPort detects older MistPort Worker scripts in your account and smoothly upgrades them in place while **preserving your existing UUID, ProxyIP, and custom domain bindings**.
+- **Two Flexible Domain Modes + Built-in Guides**:
+  - **Custom Domain (443 TLS — Recommended)**: Full HTTPS disguise with negligible hardware-accelerated overhead; includes a built-in 3-step domain onboarding guide.
+  - **Free `workers.dev` (Port 80 HTTP)**: Zero-cost setup with automatic `workers.dev` subdomain initialization for brand-new Cloudflare accounts.
+- **Built-in Multi-Region Fallback ProxyIP Pool**: Enabled by default with 4 community fallback pools and automatic failover so websites hosted behind Cloudflare open smoothly (YouTube/Google remain direct); toggle off or enter custom ProxyIPs anytime.
+- **Read-Only Shared Node Mode**: Got a hostname and UUID from a friend? Use the subtle footer link on the Deploy tab to connect without an API Token (read-only: benchmark and export without touching the remote Worker).
 - **Free Local End-to-End Speed Testing**: No fake ICMP ping — benchmarks real connectivity directly through your Worker from your current ISP, auto-sorts by lowest latency, and filters out dead routes on export.
-- **Optional Cloud-Curated Route Pool**: All core features (deployment, default starter route, custom IPs/domains, local concurrent speed testing, and all export options) are **100% free with no Star required**. Star this repository on GitHub if you'd like to unlock our continuously refreshed multi-region cloud route pool.
-- **One-Tap Proxy Client Import**: Deep-link import for popular Android and Windows proxy apps, plus `clash.yaml` export and bulk VLESS URI copying.
-- **Clean, Adaptive UI**: Light / Dark / System appearance, 6 refined color palettes, automatic Chinese/English locale following, and responsive layouts for both phones and desktops.
+- **Optional Cloud-Curated Route Pool**: All core features (deployment, default starter route, custom IPs/domains, local concurrent speed testing, and all export options) are **100% free with no Star required**. Star this repo on GitHub to unlock our continuously refreshed multi-region cloud route pool.
+- **Deep Proxy Client Integration**:
+  - One-tap deep-link import for Clash Meta, v2rayNG, sing-box, FlClash, Clash Mi, Clash Verge Rev, and more, backed by an Android short foreground transfer service to prevent background socket freezes;
+  - Generated Clash YAML automatically disables unsupported non-DNS UDP, rejects QUIC (UDP/443) to prevent X/Twitter feed stalls, includes `fake-ip` anti-poisoning DNS, and sets a standard Chrome `User-Agent`;
+  - Also supports permissionless saving to `Download/MistPort/clash.yaml` on Android and bulk VLESS URI copying.
+- **In-App Update Checker & Clean UI**: Check for the latest GitHub Release and view release notes directly from the top-right announcement sheet; supports Light / Dark / System themes, 6 refined color palettes, and automatic Chinese/English localization.
 
 ---
 
 ## Download
 
-Grab the latest release from [GitHub Releases](https://github.com/navelcf/MistPort/releases/latest):
+Grab the latest release from [GitHub Releases](https://github.com/navelcf/MistPort/releases/latest) (or tap the top-right bell icon → **Check Update** inside MistPort):
 
 | Platform | Package | Notes |
 |---|---|---|
@@ -64,19 +69,19 @@ Grab the latest release from [GitHub Releases](https://github.com/navelcf/MistPo
 ## How It Works
 
 ```text
-Your Device (Clash / v2rayNG / sing-box)
+Your Device (Clash Meta / v2rayNG / sing-box)
         │
         ▼  Connects via low-latency Cloudflare edge IP/domain (443 TLS or 80 WS)
 Cloudflare Global Edge (Your Own Transparent Worker)
         │
-        ▼  Validates your private 16-byte UUID before relaying
-Target Websites (Google / YouTube / GitHub / etc.)
+        ▼  Validates your private 16-byte UUID before relaying (auto fallback for CF-hosted sites)
+Target Websites (Google / YouTube / X / GitHub / etc.)
 ```
 
-- **Why preferred edge routes?**  
+- **What are Preferred Edge Routes?**  
   Direct routing to default edge IPs varies wildly across ISPs and peak hours. Selecting a clean Cloudflare edge entry point routes your traffic into Cloudflare's backbone with much lower latency and jitter.
-- **Why local speed testing?**  
-  Network latency depends heavily on your local carrier and region. MistPort runs concurrent end-to-end checks directly from your phone or PC to surface the truly fastest route for *your* connection.
+- **Don't have preferred IPs of your own?**  
+  No worries — MistPort ships with a free starter route out of the box. Tap **`+`** next to Preferred Nodes if you want to add your own IPs/domains, or tap **Cloud Routes** to pull verified multi-region routes prepared for you.
 
 ---
 
@@ -86,37 +91,41 @@ Target Websites (Google / YouTube / GitHub / etc.)
 
 ### 1. Create a Minimal-Scope Cloudflare API Token (1 min)
 
-1. Sign in to the [Cloudflare Dashboard](https://dash.cloudflare.com/) → click your profile icon (top-right) → **My Profile** → **API Tokens**.
-2. Click **Create Token**, then click **Use template** next to **Edit Cloudflare Workers**.
-3. Configure resource scopes:
+1. Sign in to the [Cloudflare Dashboard](https://dash.cloudflare.com/) → click your avatar (top-right) → **Settings / Profile** (you can switch interface language under **General** if preferred).
+2. In the left sidebar, expand **API Credentials** → select **API Tokens** → click **Create Token**.
+3. Configure the token:
+   - **Token Name**: Anything recognizable (e.g., `MistPort`).
+   - **Policy**: Directly select **Edit Cloudflare Workers** (the newer dashboard no longer uses a separate "Use template" button).
    - **Account Resources**: `Include → Your Account` (or `All accounts`).
-   - **Zone Resources**: `Include → All zones from an account` (or `All zones` if you have no custom domains).
-4. Click **Continue to summary → Create Token** and copy the generated token.
+   - **Zone Resources**: If you own a domain on Cloudflare, pick `Specific zone → your domain` (or `All zones`). If you have **no custom domain** and only use free `workers.dev`, switch to `All zones` (or delete the Zone policy card) so the form won't show a validation error.
+   - Leave User policy (if shown), TTL (`No expiration`), and IP filtering at defaults.
+4. Click **Continue to summary → Create Token** and copy the generated token (shown once).
 
-> An illustrated 5-step guide is also built right into the **Deploy** tab inside the app.
+> Both the **5-step Token Guide** and the **3-step Custom Domain Guide** are built right into the **Deploy** tab.  
+> **Brand-new accounts**: MistPort automatically initializes `workers.dev` subdomains for new accounts; you only need to visit **Compute → Workers & Pages** once manually if prompted.
 
-### 2. Deploy or Import Your Worker
+### 2. Connect Account & Manage / Deploy Workers
 
-1. Open MistPort and switch to the **Deploy** tab.
-2. Paste your API Token and tap **Load Account & Zones**.
-3. Choose a domain mode:
-   - **Custom Domain (Best)**: Pick your hosted domain and a short subdomain prefix (e.g., `node`) to enable `443 TLS`.
-   - **Free `workers.dev`**: Uses port `80` fallback with zero domain cost.
-4. Tap **Deploy Worker** — MistPort uploads the script and configures routing automatically.
-5. Already have a Worker? Switch to **Import Existing** and enter your hostname and UUID.
+1. Open MistPort, go to the **Deploy** tab, and paste your API Token to add your Cloudflare account.
+2. **Existing MistPort users**: Your MistPort Workers appear automatically; outdated scripts are smoothly upgraded in place without changing your UUID or domain, and the latest node is automatically selected if none is active. Tap the edit or delete icon on any card anytime.
+3. **New users**: Tap **New Node** and pick your domain mode:
+   - **Custom Domain (443 TLS — Best)**: Choose your hosted zone and a short subdomain prefix (e.g., `node`).
+   - **Free `workers.dev` (Port 80 HTTP)**: Disable 443 TLS to use port 80 fallback with zero domain cost.
+   - Keep **Fallback ProxyIP** enabled (built-in 4-pool failover) for best compatibility with Cloudflare-hosted sites.
+   - Tap **Deploy Worker**.
+4. *(Optional)* Using a node shared by a friend? Tap **"No API Token? Connect a shared node manually"** at the bottom of the Deploy tab to enter the hostname and UUID in read-only mode.
 
-### 3. Manage Routes & Benchmark Speed
+### 3. Manage Preferred Routes & Benchmark Speed
 
-1. Open the **Nodes** tab. A default community starter route is ready out of the box.
-2. Tap **`+`** in the top-right corner to add any custom Cloudflare preferred IP or domain.
-3. *(Optional)* Tap **Cloud Routes** to authenticate with GitHub and star the repo, unlocking the refreshed cloud multi-region route pool.
-4. Tap **Speed Test** (always free) to test all routes concurrently and rank the fastest one at the top.
+1. Open the **Nodes** tab to view your active domain/UUID (tap to copy), toggle `443 TLS / 80 HTTP`, run a `200 OK` health check, or tap **`?`** next to Preferred Nodes for a quick explanation.
+2. Tap **`+`** to add your own preferred IPs/domains, or *(optional)* tap **Cloud Routes** to verify a GitHub Star and fetch regularly updated multi-region routes.
+3. Tap **Speed Test** (always free) to test all routes concurrently and rank the fastest one at the top.
 
 ### 4. Export & Connect
 
-1. Switch to the **Export** tab (an orange banner reminds you whenever routes change so you don't forget to re-export).
-2. Toggle **Export reachable routes only** to exclude timed-out entries automatically.
-3. Tap your proxy client's icon for **one-tap import**, or save `clash.yaml` / copy all VLESS links.
+1. Switch to the **Export** tab (a banner reminds you whenever routes or TLS settings change).
+2. Enable **Export reachable routes only** to automatically exclude timed-out entries.
+3. Tap your proxy client's icon for **one-tap import**, or save `clash.yaml` (`Download/MistPort/clash.yaml` on Android) / copy all VLESS links.
 
 ---
 
@@ -124,7 +133,7 @@ Target Websites (Google / YouTube / GitHub / etc.)
 
 | Client | Platform | Import Method |
 |---|---|---|
-| **Clash Meta (CMFA)** | Android | One-tap deep link / `clash.yaml` |
+| **Clash Meta (CMFA)** | Android | One-tap deep link (QUIC-safe + DNS ready) / `clash.yaml` |
 | **v2rayNG** | Android | One-tap deep link / VLESS URI |
 | **sing-box (SFA / VT)** | Android / Desktop | One-tap deep link |
 | **Clash Mi** | Android / Desktop | One-tap deep link / `clash.yaml` |
@@ -139,18 +148,18 @@ Target Websites (Google / YouTube / GitHub / etc.)
 
 | Tab | Purpose |
 |---|---|
-| **Nodes** | View active Worker domain & UUID (tap to copy), toggle `443 TLS / 80 HTTP`, check `200 OK` health, manage custom/cloud routes, and run local speed tests |
-| **Deploy** | Built-in 5-step Token guide, one-click Cloudflare Worker deployment, or import an existing Worker |
-| **Export** | One-tap proxy client import, dead-node filtering, `clash.yaml` export, VLESS copy, and live YAML preview |
+| **Nodes** | View active domain & UUID (tap to copy), toggle `443 TLS / 80 HTTP`, check `200 OK` health, read route help (`?`), manage custom/cloud routes, and run local speed tests |
+| **Deploy** | Multi-account Cloudflare manager, create/edit/delete MistPort nodes, auto-upgrade legacy scripts, updated 5-step Token guide, 3-step custom domain guide, and read-only shared node footer |
+| **Export** | One-tap proxy client import, dead-node filtering, permissionless `clash.yaml` saving, and VLESS URI copying |
 
 ---
 
 ## Privacy & Security
 
 - **Open & Auditable Client**: Inspect every line of `flutter_app/` and `worker_template.js` directly in this repository.
-- **Credentials Stay Strictly Local**: Added Cloudflare API Tokens are saved only in your device's private app directory so you can manage multiple accounts without re-pasting, talk directly to `https://api.cloudflare.com`, **never pass through third-party servers**, and can be removed locally with one tap.
+- **Credentials Stay Strictly Local**: Added Cloudflare API Tokens are saved only in your device's private app directory so you can manage multiple accounts and auto-upgrade workers, talk directly to `https://api.cloudflare.com`, **never pass through third-party servers**, and can be removed locally with one tap.
 - **Zero Telemetry & Zero Ads**: No analytics SDKs, no tracking, and no logging of your domains, UUIDs, or traffic.
-- **You Own Your Infrastructure**: Your Worker runs in your own Cloudflare account and strictly authenticates every proxy session against your private 16-byte UUID. You can rotate the UUID or delete the Worker anytime in Cloudflare's dashboard.
+- **You Own Your Infrastructure**: Your Worker runs in your own Cloudflare account and strictly authenticates every proxy session against your private 16-byte UUID. You can rotate the UUID or delete the Worker anytime.
 - **Minimal GitHub Verification**: GitHub Device Flow is only used if you opt in to the Cloud Route Pool. OAuth tokens are never exposed in plaintext on the client.
 
 ---
@@ -160,40 +169,49 @@ Target Websites (Google / YouTube / GitHub / etc.)
 <details>
 <summary><b>Q1: Is MistPort free? Will Cloudflare charge me unexpectedly?</b></summary>
 
-MistPort is completely free and open source. Cloudflare Workers' Free plan includes **100,000 requests per day** (counted per connection request, not gigabytes of video bandwidth — streaming a full video typically uses just a handful of WebSocket connections).  
+MistPort is completely free and open source. Cloudflare Workers' Free plan includes **100,000 requests per day** (counted per connection request, **not** gigabytes of video bandwidth — streaming a full video typically uses just a handful of WebSocket connections).  
 As long as you stay on the Free plan, hitting the daily limit simply pauses responses until the next UTC day without any charges.
 </details>
 
 <details>
-<summary><b>Q2: What if I forget my Worker's UUID?</b></summary>
+<summary><b>Q2: What is the difference between 443 TLS and Port 80 HTTP? Does TLS slow down speeds?</b></summary>
 
-1. MistPort saves your active Worker domain and UUID locally — just open the **Nodes** tab and tap the UUID to copy it.
-2. On a new device, open the [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages** → your Worker → **Settings → Variables and Secrets**, where `UUID` is stored as a readable variable.
+- **443 TLS (Recommended for Custom Domains)**: Wraps the tunnel in standard HTTPS for the best resilience; hardware crypto acceleration on modern devices makes speed overhead virtually zero.
+- **Port 80 HTTP (For Free `workers.dev`)**: Uses plain WebSocket to bypass SNI blocking on `*.workers.dev` (HTTPS websites you visit remain end-to-end encrypted inside the tunnel). Because custom domains on Cloudflare enable "Always Use HTTPS" by default, always keep 443 TLS enabled for custom domains.
 </details>
 
 <details>
-<summary><b>Q3: Custom Domain (443 TLS) vs. Free <code>workers.dev</code> (Port 80)?</b></summary>
+<summary><b>Q3: v2rayNG cannot connect through my Custom Domain (443 TLS)?</b></summary>
 
-- **Custom Domain (443 TLS)** is strongly recommended whenever you have a domain on Cloudflare: full encryption and best reliability.
-- **Free <code>workers.dev</code> (Port 80)** is ideal if you don't own a domain and want to get started for free right away.
+Cloudflare custom domains enable **Browser Integrity Check** by default, which can reject WebSocket handshakes without a browser `User-Agent`.  
+- **Clash Meta / sing-box**: MistPort automatically adds a standard Chrome `User-Agent` header in generated configs.
+- **v2rayNG**: Standard `vless://` URIs do not support custom `User-Agent` headers. Simply open your domain in Cloudflare Dashboard → **Security → Settings** and turn off **Browser Integrity Check**.
 </details>
 
 <details>
-<summary><b>Q4: After starring on GitHub, do I have to re-authorize frequently?</b></summary>
+<summary><b>Q4: What if I forget my Worker's UUID?</b></summary>
+
+1. Open the **Nodes** tab and tap the UUID to copy it.
+2. On a new device, simply paste your Cloudflare API Token in the **Deploy** tab — MistPort automatically reads all your MistPort Workers and their UUIDs (and upgrades outdated scripts).
+3. You can also check **Workers & Pages → your Worker → Settings → Variables and Secrets → `UUID`** in the Cloudflare Dashboard.
+</details>
+
+<details>
+<summary><b>Q5: After starring on GitHub, do I have to re-authorize frequently?</b></summary>
 
 No. A single authorization remains valid long-term (365-day sliding renewal). You only need to re-verify if you revoke access on GitHub or clear app data. Unstarring pauses the cloud route pool, and re-starring restores it automatically on the next refresh without re-authorizing.
 </details>
 
 <details>
-<summary><b>Q5: Why didn't route updates take effect in Clash / v2rayNG?</b></summary>
+<summary><b>Q6: Why didn't route updates take effect in Clash / v2rayNG?</b></summary>
 
 Proxy clients read the config snapshot you last imported. After refreshing cloud routes, editing custom IPs, or switching between `443 TLS` and `80 HTTP`, simply head to the **Export** tab and re-import.
 </details>
 
 <details>
-<summary><b>Q6: Does uninstalling MistPort delete my deployed Worker?</b></summary>
+<summary><b>Q7: Does uninstalling MistPort delete my deployed Worker?</b></summary>
 
-No. Uninstalling only removes local app settings and cache. Your Cloudflare Worker and any configs already imported into Clash/v2rayNG will keep running until you delete them in Cloudflare's dashboard.
+No. Uninstalling only removes local app settings and cache. Your Cloudflare Worker and any configs already imported into Clash/v2rayNG will keep running until you delete them.
 </details>
 
 ---

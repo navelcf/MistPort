@@ -23,3 +23,8 @@ cloud_hub/
 flutter_app/test/shots/
 *.apk
 mistport-*.zip
+
+# Android 正式签名密钥（绝不上传到仓库）
+*.jks
+*.keystore
+**/key.properties

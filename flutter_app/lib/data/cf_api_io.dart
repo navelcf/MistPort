@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../config.dart';
 import 'models.dart';
 import 'node_generator.dart';
 
@@ -264,6 +265,7 @@ class CloudflareApiService {
           var hasMistPortTag = false;
           var uuidVal = '';
           var proxyIpVal = '';
+          var tplVer = '';
           for (final b in bindings) {
             if (b is! Map<String, dynamic>) continue;
             final bName = (b['name'] ?? '').toString();
@@ -278,6 +280,8 @@ class CloudflareApiService {
                 uuidVal = text.toLowerCase();
               } else if (bName == 'PROXYIP') {
                 proxyIpVal = text;
+              } else if (bName == 'MISTPORT_TPL') {
+                tplVer = text;
               }
             }
           }
@@ -292,6 +296,7 @@ class CloudflareApiService {
             customDomains: domainsByService[name] ?? const [],
             workersDevHost: sub.isNotEmpty ? '$name.$sub.workers.dev' : '',
             modifiedOn: modifiedOn,
+            templateVersion: tplVer,
           );
         } catch (_) {
           return null;
@@ -316,20 +321,36 @@ class CloudflareApiService {
     );
   }
 
-  Future<String> deployAndBind({
+  /// 仅原地升级已有 MistPort Worker 的内核脚本与版本标记，100% 保留原有 UUID、PROXYIP 与域名绑定。
+  Future<void> upgradeWorkerScript({
     required String apiToken,
     required String accountId,
     required String scriptName,
     required String jsCode,
     required String userUuid,
     required String proxyIp,
-    required bool isCustomDomain,
-    required String zoneId,
-    required String customHostname,
-    required String existingSubdomain,
+  }) async {
+    await _uploadScript(
+      apiToken: apiToken,
+      accountId: accountId,
+      scriptName: scriptName,
+      jsCode: jsCode,
+      userUuid: userUuid,
+      proxyIp: proxyIp,
+    );
+  }
+
+  Future<void> _uploadScript({
+    required String apiToken,
+    required String accountId,
+    required String scriptName,
+    required String jsCode,
+    required String userUuid,
+    required String proxyIp,
   }) async {
     final bindings = <Map<String, String>>[
       {'type': 'plain_text', 'name': 'MISTPORT', 'text': '1'},
+      {'type': 'plain_text', 'name': 'MISTPORT_TPL', 'text': AppConfig.workerTemplateVersion},
       {'type': 'plain_text', 'name': 'UUID', 'text': userUuid},
       if (proxyIp.trim().isNotEmpty)
         {'type': 'plain_text', 'name': 'PROXYIP', 'text': proxyIp.trim()},
@@ -358,6 +379,28 @@ class CloudflareApiService {
       '/accounts/$accountId/workers/scripts/$scriptName',
       rawBody: utf8.encode(bodyStr),
       contentType: 'multipart/form-data; boundary=$boundary',
+    );
+  }
+
+  Future<String> deployAndBind({
+    required String apiToken,
+    required String accountId,
+    required String scriptName,
+    required String jsCode,
+    required String userUuid,
+    required String proxyIp,
+    required bool isCustomDomain,
+    required String zoneId,
+    required String customHostname,
+    required String existingSubdomain,
+  }) async {
+    await _uploadScript(
+      apiToken: apiToken,
+      accountId: accountId,
+      scriptName: scriptName,
+      jsCode: jsCode,
+      userUuid: userUuid,
+      proxyIp: proxyIp,
     );
 
     if (isCustomDomain) {

@@ -14,6 +14,72 @@ class WorkbenchTab extends StatelessWidget {
   const WorkbenchTab({super.key, required this.vm});
   final AppViewModel vm;
 
+  void _showPreferHelpDialog(BuildContext context) {
+    final s = vm.s;
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
+        constraints: const BoxConstraints(minWidth: 290, maxWidth: 400),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? MistPalette.tileAmberBgDark
+                          : MistPalette.tileAmberBgLight,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      AppIcons.question,
+                      size: 18,
+                      color: isDark
+                          ? MistPalette.tileAmberFgDark
+                          : MistPalette.tileAmberFgLight,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      s.preferHelpTitle,
+                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                s.preferHelpBody,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.55,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(s.t('知道了', 'Got it')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _copy(BuildContext context, String text, String label) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
@@ -135,7 +201,20 @@ class WorkbenchTab extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                         ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: s.preferHelpTip,
+                    onPressed: () => _showPreferHelpDialog(context),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    icon: Icon(
+                      AppIcons.question,
+                      size: 16.5,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
                   _SoftBadge(text: '${vm.preferEntries.length}', color: cs.secondary),
                   const Spacer(),
                   IconButton(
