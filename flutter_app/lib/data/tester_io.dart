@@ -9,6 +9,10 @@ import 'node_generator.dart';
 
 /// Worker 健康检测（200 OK）与优选节点并发端到端测速（Android / Windows 原生 dart:io）。
 class TesterService {
+  static const _browserUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+      'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
   Future<Socket> _openSocket(
     String ip,
     int port,
@@ -32,15 +36,16 @@ class TesterService {
   }) async {
     final defaultPort = useTls ? 443 : 80;
     final entries = parsePreferEntries(preferText, defaultPort: defaultPort);
-    final candidates = <(String, int)>[
-      for (final e in entries) (e.address, e.port),
+    final candidates = <(String, int, String)>[
+      for (final e in entries)
+        (e.address, e.port, e.remark.isNotEmpty ? e.remark : '默认线路'),
     ];
     if (!candidates.any((c) => c.$1 == host && c.$2 == defaultPort)) {
-      candidates.add((host, defaultPort));
+      candidates.add((host, defaultPort, '直连默认'));
     }
 
     var lastErr = '';
-    for (final (addr, port) in candidates.take(6)) {
+    for (final (addr, port, label) in candidates.take(6)) {
       final sw = Stopwatch()..start();
       Socket? sock;
       try {
@@ -54,7 +59,7 @@ class TesterService {
         sock.write(
           'GET / HTTP/1.1\r\n'
           'Host: $host\r\n'
-          'User-Agent: cf-proxy-check/1.0\r\n'
+          'User-Agent: $_browserUserAgent\r\n'
           'Connection: close\r\n\r\n',
         );
         await sock.flush();
@@ -79,33 +84,33 @@ class TesterService {
           return HealthResult(
             ok: true,
             statusCode: 200,
-            via: '$addr ($ip:$port)',
+            via: label,
             latencyMs: ms,
-            diagnosis: 'Worker 正常响应 200 OK（经由 $addr，耗时 $ms ms）',
+            diagnosis: 'Worker 正常响应 200 OK（经由 $label，耗时 $ms ms）',
           );
         }
         if (statusCode == 500 && body.contains('1101')) {
           return HealthResult(
             ok: false,
             statusCode: 500,
-            via: '$addr ($ip:$port)',
+            via: label,
             latencyMs: ms,
             diagnosis: 'Cloudflare 返回 Error 1101（脚本异常或触发平台拦截），建议更换 Worker 名称重部署。',
           );
         }
         if (statusCode == 403 || statusCode == 404 || statusCode >= 520) {
-          lastErr = '$addr 返回 HTTP $statusCode';
+          lastErr = '$label 返回 HTTP $statusCode';
           continue;
         }
         return HealthResult(
           ok: false,
           statusCode: statusCode,
-          via: '$addr ($ip:$port)',
+          via: label,
           latencyMs: ms,
           diagnosis: '返回非预期状态码 HTTP $statusCode：${body.isNotEmpty ? body : statusLine}',
         );
       } catch (e) {
-        lastErr = '$addr:$port 连接失败（$e）';
+        lastErr = '$label 连接失败（$e）';
       } finally {
         sock?.destroy();
       }
@@ -211,6 +216,7 @@ class TesterService {
       sock.write(
         'GET / HTTP/1.1\r\n'
         'Host: $host\r\n'
+        'User-Agent: $_browserUserAgent\r\n'
         'Upgrade: websocket\r\n'
         'Connection: Upgrade\r\n'
         'Sec-WebSocket-Key: $wsKey\r\n'
