@@ -4,7 +4,7 @@ library;
 abstract final class AppConfig {
   static const appName = 'MistPort';
   static const appSubtitle = '雾港 · Cloudflare 边缘节点工作台';
-  static const appVersion = '1.1.0';
+  static const appVersion = '1.1.1';
 
   /// 内置 worker_template.js 模板代号；每次修改 Worker 内核脚本时递增，
   /// 导入 API Token 时将自动识别并平滑升级旧版节点（保留原有 UUID、ProxyIP 与域名绑定）。

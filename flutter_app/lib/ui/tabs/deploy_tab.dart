@@ -536,21 +536,26 @@ class _DeployTabState extends State<DeployTab> {
                       : MistPalette.tileBlueFgLight,
                 ),
               ),
-              const SizedBox(width: 10),
-              Text(
-                s.cfAccountsTitle,
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  s.cfAccountsTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
               ),
-              const Spacer(),
               IconButton(
                 tooltip: s.t('刷新全部账号额度', 'Refresh Account Quotas'),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 visualDensity: VisualDensity.compact,
                 icon: vm.loadingQuotaIds.isNotEmpty
                     ? const SizedBox(
-                        width: 15,
-                        height: 15,
+                        width: 14,
+                        height: 14,
                         child: CircularProgressIndicator(strokeWidth: 1.8),
                       )
                     : const Icon(AppIcons.refresh, size: 17),
@@ -560,25 +565,27 @@ class _DeployTabState extends State<DeployTab> {
               ),
               IconButton(
                 tooltip: s.tokenGuideBanner,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 visualDensity: VisualDensity.compact,
                 icon: Icon(
                   AppIcons.tip,
-                  size: 18,
+                  size: 17,
                   color: isDark ? MistPalette.warnDark : MistPalette.warnLight,
                 ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => TokenGuidePage(s: s)),
                 ),
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 4),
               OutlinedButton.icon(
                 onPressed: () => _showAddAccountDialog(context),
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                icon: const Icon(AppIcons.add, size: 16),
+                icon: const Icon(AppIcons.add, size: 15),
                 label: Text(
                   s.addAccountBtn,
                   style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
@@ -624,48 +631,32 @@ class _DeployTabState extends State<DeployTab> {
               ),
             ),
           const SizedBox(height: 10),
-          Builder(
-            builder: (_) {
-              final resetDur =
-                  (vm.accountQuotas[activeAcc.accountId] ??
-                          AccountQuotaSnapshot(
-                            accountId: activeAcc.accountId,
-                            fetchedAt: DateTime.now().toUtc(),
-                          ))
-                      .timeUntilReset();
-              final resetLabel = s.t(
-                '距重置 ${resetDur.inHours}h ${resetDur.inMinutes % 60}m',
-                'Resets in ${resetDur.inHours}h ${resetDur.inMinutes % 60}m',
-              );
-              final prefix = activeAcc.workersSubdomain.isNotEmpty
-                  ? '${activeAcc.workersSubdomain}.workers.dev'
-                  : '${activeAcc.zones.length} ${s.t("个托管域名", "zone(s)")}';
-              return Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '$prefix · $resetLabel',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => _confirmRemoveAccount(context, activeAcc),
-                    style: TextButton.styleFrom(
-                      foregroundColor: cs.onSurfaceVariant,
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      s.removeAccountBtn,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
-              );
-            },
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  activeAcc.workersSubdomain.isNotEmpty
+                      ? '${activeAcc.workersSubdomain}.workers.dev · ${activeAcc.zones.length} ${s.t("个域名", "zone(s)")}'
+                      : '${activeAcc.zones.length} ${s.t("个托管域名", "zone(s)")}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                ),
+              ),
+              TextButton(
+                onPressed: () => _confirmRemoveAccount(context, activeAcc),
+                style: TextButton.styleFrom(
+                  foregroundColor: cs.onSurfaceVariant,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  s.removeAccountBtn,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -742,6 +733,8 @@ class _DeployTabState extends State<DeployTab> {
               const SizedBox(width: 4),
               IconButton(
                 tooltip: s.t('刷新节点列表', 'Refresh Workers'),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 visualDensity: VisualDensity.compact,
                 onPressed: vm.isLoadingWorkers
                     ? null
@@ -1398,7 +1391,7 @@ class _AccountQuotaCard extends StatelessWidget {
                     if (hasData) ...[
                       Text(
                         s.t(
-                          '今日已用 ${formatCompactCount(quota!.totalRequestsToday)} / ${formatCompactCount(quota!.dailyLimit)}',
+                          '已用 ${formatCompactCount(quota!.totalRequestsToday)} / ${formatCompactCount(quota!.dailyLimit)}',
                           'Used ${formatCompactCount(quota!.totalRequestsToday)} / ${formatCompactCount(quota!.dailyLimit)}',
                         ) as String,
                         maxLines: 1,
@@ -1411,6 +1404,24 @@ class _AccountQuotaCard extends StatelessWidget {
                               ? cs.error
                               : cs.onSurfaceVariant,
                         ),
+                      ),
+                      const SizedBox(height: 2),
+                      Builder(
+                        builder: (_) {
+                          final d = quota!.timeUntilReset();
+                          return Text(
+                            s.t(
+                              '距每日 08:00 重置还有 ${d.inHours} 小时 ${d.inMinutes % 60} 分',
+                              'Resets in ${d.inHours}h ${d.inMinutes % 60}m (UTC 00:00)',
+                            ) as String,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: cs.onSurfaceVariant.withValues(alpha: 0.82),
+                            ),
+                          );
+                        },
                       ),
                     ] else if (permMissing) ...[
                       GestureDetector(
@@ -1595,13 +1606,13 @@ class _WorkerRowCard extends StatelessWidget {
                 ),
               IconButton(
                 tooltip: s.t('查看节点详细数据', 'Node Traffic Stats') as String,
-                icon: Icon(AppIcons.chart, size: 17, color: cs.primary),
+                icon: Icon(AppIcons.chart, size: 17, color: cs.onSurface),
                 visualDensity: VisualDensity.compact,
                 onPressed: onInspect,
               ),
               IconButton(
                 tooltip: s.editWorkerTip as String,
-                icon: Icon(AppIcons.edit, size: 17, color: cs.onSurfaceVariant),
+                icon: Icon(AppIcons.edit, size: 17, color: cs.onSurface),
                 visualDensity: VisualDensity.compact,
                 onPressed: isDeleting ? null : onEdit,
               ),

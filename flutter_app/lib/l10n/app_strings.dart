@@ -113,8 +113,8 @@ class S {
   String get remove => t('移除', 'Remove');
 
   // 部署与多账号节点管理页
-  String get cfAccountsTitle => t('Cloudflare 账号', 'Cloudflare Accounts');
-  String get addAccountBtn => t('添加账号', 'Add Account');
+  String get cfAccountsTitle => t('Cloudflare 账号', 'Cloudflare');
+  String get addAccountBtn => t('添加', 'Add');
   String get addAccountTitle => t('添加 Cloudflare 账号', 'Connect Cloudflare Account');
   String get addAccountSub => t(
         'Token 仅保存在本机应用私有目录，绝不上传第三方服务器；支持添加多个账号分类管理（同账号自动去重）。',
@@ -127,7 +127,7 @@ class S {
         '仅会从本机清除「$name」的 API Token 缓存，不会删除你 Cloudflare 账号里的任何 Worker。',
         'Only removes the saved API Token for "$name" from this device. Your Cloudflare Workers remain intact.',
       );
-  String get myWorkersTitle => t('MistPort 节点', 'Workers');
+  String get myWorkersTitle => t('节点管理', 'Workers');
   String get newWorkerBtn => t('新建', 'New');
   String get createFirstWorkerBtn => t('新建第一个节点 Worker', 'Create Your First Worker');
   String get loadingWorkers => t('正在读取账号下的 MistPort 节点...', 'Loading MistPort workers...');

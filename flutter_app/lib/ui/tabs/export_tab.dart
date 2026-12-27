@@ -519,6 +519,7 @@ class _ClientImportGridState extends State<_ClientImportGrid>
           ),
           const SizedBox(height: 16),
           GridView.count(
+            padding: EdgeInsets.zero,
             crossAxisCount: 2,
             mainAxisSpacing: 10,
             crossAxisSpacing: 10,
