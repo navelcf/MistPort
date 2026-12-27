@@ -43,3 +43,32 @@ Future<AppReleaseInfo?> fetchLatestRelease() async {
     return null;
   }
 }
+
+/// 拉取远端动态公告（Web 预览实现）。
+Future<RemoteNotice?> fetchRemoteNotice() async {
+  final urls = <String>[
+    if (AppConfig.hubNoticeUrl.isNotEmpty) AppConfig.hubNoticeUrl,
+    if (AppConfig.remoteNoticeUrl.isNotEmpty) AppConfig.remoteNoticeUrl,
+  ];
+  for (final url in urls) {
+    try {
+      final resp = await _relFetch(
+        url.toJS,
+        _JsRelInit(
+          method: 'GET',
+          headers: {'Accept': 'application/json'}.jsify(),
+        ),
+      ).toDart;
+      if (resp.status != 200) continue;
+      final text = (await resp.text().toDart).toDart;
+      final decoded = jsonDecode(text);
+      if (decoded is Map<String, dynamic>) {
+        final parsed = RemoteNotice.tryParse(decoded);
+        if (parsed != null) return parsed;
+      }
+    } catch (_) {
+      continue;
+    }
+  }
+  return null;
+}

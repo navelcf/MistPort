@@ -64,7 +64,7 @@ class S {
   // 导航与顶栏
   String get subtitle => t('雾港 · 边缘节点工作台', 'Edge Node Workbench');
   String get tabNodes => t('节点', 'Nodes');
-  String get tabDeploy => t('部署', 'Deploy');
+  String get tabDeploy => t('工作台', 'Console');
   String get tabExport => t('导出', 'Export');
   String get tipNotice => t('公告与反馈', 'Notice & Feedback');
   String get tipStar => t('Star 进阶解锁', 'Star Perks');

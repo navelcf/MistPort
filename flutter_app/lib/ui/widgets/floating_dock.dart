@@ -29,7 +29,7 @@ class FloatingDock extends StatelessWidget {
         : cs.onSurface.withValues(alpha: 0.07);
     final items = [
       (AppIcons.cloud, AppIcons.cloud, labels.$1),
-      (AppIcons.uploadToHost, AppIcons.uploadToHost, labels.$2),
+      (AppIcons.panel, AppIcons.panel, labels.$2),
       (AppIcons.share, AppIcons.share, labels.$3),
     ];
 

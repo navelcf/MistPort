@@ -102,6 +102,16 @@ class CloudflareApiService {
     return false;
   }
 
+  Future<AccountQuotaSnapshot> fetchAccountQuota(
+    String apiToken,
+    String accountId,
+  ) async =>
+      AccountQuotaSnapshot(
+        accountId: accountId,
+        fetchedAt: DateTime.now().toUtc(),
+        permissionMissing: true,
+      );
+
   Future<String> deployAndBind({
     required String apiToken,
     required String accountId,

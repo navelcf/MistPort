@@ -7,7 +7,7 @@ void main() {
     expect(find.text('MistPort'), findsOneWidget);
     // Test runner defaults to en_US, verifying system-language following works
     expect(find.text('Nodes'), findsOneWidget);
-    expect(find.text('Deploy'), findsOneWidget);
+    expect(find.text('Console'), findsOneWidget);
     expect(find.text('Export'), findsOneWidget);
   });
 }

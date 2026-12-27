@@ -123,10 +123,12 @@ class TokenGuidePage extends StatelessWidget {
                                 ? const [
                                     'Enter any Token Name you like (e.g. "MistPort").',
                                     'In the "Policy" list below, directly select "Edit Cloudflare Workers" (no separate template button is needed in the new dashboard).',
+                                    '(Optional, recommended) To view the 100k daily quota ring & per-worker traffic charts in Console, also add read-only Account permission: "Account Analytics → Read".',
                                   ]
                                 : const [
                                     '在顶部的「令牌名称」中随便填写一个方便识别的名字（例如 MistPort）。',
                                     '在下方「策略」列表中直接点选「编辑 Cloudflare Workers」（新版后台已取消老版“使用模板”按钮，直接选该策略即可）。',
+                                    '（可选推荐）如需在工作台实时查看每日 10 万额度圆环与各节点流量面板，顺手在账户权限里补加一条只读权限：「账户分析（Account Analytics）→ 读取」。',
                                   ],
                           ),
                           const SizedBox(height: 12),

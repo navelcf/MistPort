@@ -10,6 +10,7 @@ import '../data/hub_service.dart';
 import '../data/local_cache.dart';
 import '../data/models.dart';
 import '../data/node_generator.dart';
+import '../data/release_checker.dart';
 import '../data/tester_service.dart';
 import '../data/url_opener.dart';
 import '../l10n/app_strings.dart';
@@ -54,10 +55,16 @@ class AppViewModel extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.light;
   MistPreset preset = MistPreset.graphite;
   AppLang lang = AppLang.system;
-  int currentTab = 0; // 0 = 节点工作台, 1 = 部署接入, 2 = 导出配置
+  int currentTab = 0; // 0 = 节点工作台, 1 = 账号与节点工作台, 2 = 导出配置
   bool hasUnreadNotice = true;
+  RemoteNotice? remoteNotice;
+  String lastReadNoticeId = '';
 
   S get s => S(lang);
+
+  // 多账号每日 10 万免费额度与各 Worker 实时流量快照
+  Map<String, AccountQuotaSnapshot> accountQuotas = {};
+  Set<String> loadingQuotaIds = {};
 
   // Star 解锁与云端优选同步状态（仅持有 Worker 签发的短期随机 session_token）
   bool starUnlocked = false;
@@ -227,9 +234,55 @@ class AppViewModel extends ChangeNotifier {
   }
 
   void markNoticeRead() {
-    if (!hasUnreadNotice) return;
+    final currentId = remoteNotice?.id ?? AppConfig.defaultNoticeDate;
+    final changed = hasUnreadNotice || lastReadNoticeId != currentId;
     hasUnreadNotice = false;
+    lastReadNoticeId = currentId;
+    if (changed) {
+      notifyListeners();
+      unawaited(_persistCache());
+    }
+  }
+
+  Future<void> refreshRemoteNotice() async {
+    final fetched = await fetchRemoteNotice();
+    if (fetched == null) return;
+    remoteNotice = fetched;
+    if (fetched.id.isNotEmpty && fetched.id != lastReadNoticeId) {
+      hasUnreadNotice = true;
+    }
     notifyListeners();
+    unawaited(_persistCache());
+  }
+
+  /// 拉取单个 Cloudflare 账号今日免费额度（10 万/天）及各 Worker 详细指标。
+  Future<void> refreshAccountQuota({String? accountId}) async {
+    final targetId = accountId ?? selectedAccountId;
+    if (targetId == null) return;
+    final idx = savedAccounts.indexWhere((a) => a.accountId == targetId);
+    if (idx == -1) return;
+    final acc = savedAccounts[idx];
+    if (loadingQuotaIds.contains(targetId)) return;
+
+    loadingQuotaIds = {...loadingQuotaIds, targetId};
+    notifyListeners();
+    try {
+      final snap = await _api.fetchAccountQuota(acc.apiToken, acc.accountId);
+      accountQuotas = {...accountQuotas, targetId: snap};
+    } catch (_) {
+      // 网络异常静默保留旧快照，不打断工作台
+    } finally {
+      loadingQuotaIds = {...loadingQuotaIds}..remove(targetId);
+      notifyListeners();
+    }
+  }
+
+  /// 并发刷新全部已添加 Cloudflare 账号的今日额度环（多账号一眼对比剩余额度）。
+  Future<void> refreshAllAccountQuotas() async {
+    if (savedAccounts.isEmpty) return;
+    await Future.wait([
+      for (final acc in savedAccounts) refreshAccountQuota(accountId: acc.accountId),
+    ]);
   }
 
   @override
@@ -240,7 +293,22 @@ class AppViewModel extends ChangeNotifier {
 
   Future<void> _restoreFromCache() async {
     final data = await _cache.read();
-    if (data.isEmpty) return;
+    if (data.isNotEmpty) {
+      lastReadNoticeId = (data['last_read_notice_id'] ?? '').toString();
+      final rawNotice = data['remote_notice'];
+      if (rawNotice is Map) {
+        remoteNotice = RemoteNotice.tryParse(Map<String, dynamic>.from(rawNotice));
+      }
+      if (lastReadNoticeId.isNotEmpty) {
+        hasUnreadNotice = remoteNotice != null &&
+            remoteNotice!.id.isNotEmpty &&
+            remoteNotice!.id != lastReadNoticeId;
+      }
+    }
+    if (data.isEmpty) {
+      unawaited(refreshRemoteNotice());
+      return;
+    }
 
     // 0. 恢复已保存的多 Cloudflare 账号与各 Worker 的域名/TLS 偏好
     final rawPrefs = data['worker_prefs'];
@@ -317,7 +385,9 @@ class AppViewModel extends ChangeNotifier {
     // 启动静默刷新当前选中的 Cloudflare 账号节点列表，并自动平滑升级旧版 MistPort Worker 内核
     if (currentSavedAccount != null) {
       unawaited(refreshAccountWorkers(silent: true, autoUpgrade: true));
+      unawaited(refreshAllAccountQuotas());
     }
+    unawaited(refreshRemoteNotice());
 
     // 启动静默保鲜：若已验证且距离上次拉取超过 30 分钟，后台刷新一次（失败无感保留缓存）
     if (isHubConfigured &&
@@ -343,6 +413,8 @@ class AppViewModel extends ChangeNotifier {
       'cloud_nodes': [for (final n in cachedCloudNodes) n.toJson()],
       'saved_accounts': [for (final a in savedAccounts) a.toJson()],
       'active_account_id': selectedAccountId ?? '',
+      'last_read_notice_id': lastReadNoticeId,
+      if (remoteNotice != null) 'remote_notice': remoteNotice!.toJson(),
       'worker_prefs': workerPrefs,
       'active_host': activeHost ?? '',
       'active_uuid': activeUuid ?? '',
@@ -808,6 +880,7 @@ class AppViewModel extends ChangeNotifier {
       notifyListeners();
 
       await refreshAccountWorkers(accountId: selectedAccountId);
+      unawaited(refreshAccountQuota(accountId: selectedAccountId));
       final (:upgraded, :skipped) = await _autoUpgradeOutdatedWorkers(
         accountId: selectedAccountId,
       );

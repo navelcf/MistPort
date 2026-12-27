@@ -353,3 +353,219 @@ class SpeedResult {
 
   String get key => '$address:$port';
 }
+
+/// 单个 Cloudflare Worker 的今日流量与近 24 小时统计指标。
+class WorkerDailyMetrics {
+  const WorkerDailyMetrics({
+    required this.scriptName,
+    required this.requests,
+    required this.errors,
+    required this.subrequests,
+    this.cpuP50Us = 0,
+    this.hourlyCounts = const [],
+  });
+
+  final String scriptName;
+  final int requests;
+  final int errors;
+  final int subrequests;
+
+  /// CPU 中位耗时（微秒）。
+  final double cpuP50Us;
+
+  /// 近 24 小时按小时统计的请求数组（长度为 24，最旧到最新）。
+  final List<int> hourlyCounts;
+
+  double get successRate =>
+      requests > 0 ? ((requests - errors).clamp(0, requests) / requests) : 1.0;
+
+  double get cpuP50Ms => cpuP50Us / 1000.0;
+}
+
+/// 单个 Cloudflare 账号的每日免费额度快照（UTC 00:00 重置，默认 100,000 次/天）。
+class AccountQuotaSnapshot {
+  const AccountQuotaSnapshot({
+    required this.accountId,
+    required this.fetchedAt,
+    this.dailyLimit = 100000,
+    this.totalRequestsToday = 0,
+    this.totalErrorsToday = 0,
+    this.permissionMissing = false,
+    this.errorMessage = '',
+    this.byScript = const {},
+    this.hourlyTotals = const [],
+  });
+
+  final String accountId;
+  final DateTime fetchedAt;
+  final int dailyLimit;
+  final int totalRequestsToday;
+  final int totalErrorsToday;
+
+  /// Token 缺少 `Account Analytics: Read` 权限时为 true（优雅提示补权，不影响部署）。
+  final bool permissionMissing;
+  final String errorMessage;
+  final Map<String, WorkerDailyMetrics> byScript;
+  final List<int> hourlyTotals;
+
+  bool get ok => !permissionMissing && errorMessage.isEmpty;
+
+  double get usedRatio =>
+      dailyLimit > 0 ? (totalRequestsToday / dailyLimit).clamp(0.0, 1.0) : 0.0;
+
+  double get remainingRatio => (1.0 - usedRatio).clamp(0.0, 1.0);
+
+  int get remainingRequests =>
+      (dailyLimit - totalRequestsToday).clamp(0, dailyLimit);
+
+  /// 距离下一次 UTC 00:00（北京时间早 08:00）额度重置的剩余时长。
+  Duration timeUntilReset([DateTime? now]) {
+    final utcNow = (now ?? DateTime.now()).toUtc();
+    final nextUtcDay = DateTime.utc(utcNow.year, utcNow.month, utcNow.day + 1);
+    return nextUtcDay.difference(utcNow);
+  }
+}
+
+/// 纯 Dart 解析 Cloudflare GraphQL `workersInvocationsAdaptive` 返回结果（便于单测）。
+AccountQuotaSnapshot parseAccountQuotaGraphql({
+  required String accountId,
+  required Map<String, dynamic> decoded,
+  DateTime? nowUtc,
+  int dailyLimit = 100000,
+}) {
+  final now = (nowUtc ?? DateTime.now()).toUtc();
+
+  final errors = decoded['errors'];
+  if (errors is List && errors.isNotEmpty) {
+    final msg = errors
+        .map((e) => e is Map ? (e['message'] ?? e.toString()).toString() : e.toString())
+        .join('; ');
+    final lower = msg.toLowerCase();
+    final isAuthErr = lower.contains('auth') ||
+        lower.contains('permission') ||
+        lower.contains('forbidden') ||
+        lower.contains('not allowed') ||
+        lower.contains('access');
+    return AccountQuotaSnapshot(
+      accountId: accountId,
+      fetchedAt: now,
+      dailyLimit: dailyLimit,
+      permissionMissing: isAuthErr,
+      errorMessage: isAuthErr ? '' : msg,
+    );
+  }
+
+  final data = decoded['data'];
+  final viewer = data is Map ? data['viewer'] : null;
+  final accounts = viewer is Map ? viewer['accounts'] : null;
+  if (accounts is! List || accounts.isEmpty || accounts.first is! Map) {
+    return AccountQuotaSnapshot(
+      accountId: accountId,
+      fetchedAt: now,
+      dailyLimit: dailyLimit,
+      permissionMissing: true,
+    );
+  }
+
+  final accObj = accounts.first as Map;
+  final todayRows = (accObj['todayByScript'] as List?) ?? const [];
+  final hourlyRows = (accObj['last24hByHour'] as List?) ?? const [];
+
+  // 构建过去 24 小时整点桶（最旧 -> 最新）
+  final latestHour = DateTime.utc(now.year, now.month, now.day, now.hour);
+  final bucketIndex = <String, int>{};
+  for (var i = 0; i < 24; i++) {
+    final dt = latestHour.subtract(Duration(hours: 23 - i));
+    final key =
+        '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}T${dt.hour.toString().padLeft(2, '0')}';
+    bucketIndex[key] = i;
+  }
+
+  final hourlyTotals = List<int>.filled(24, 0);
+  final scriptHourly = <String, List<int>>{};
+  for (final row in hourlyRows) {
+    if (row is! Map) continue;
+    final dims = row['dimensions'];
+    final sum = row['sum'];
+    if (dims is! Map || sum is! Map) continue;
+    final script = (dims['scriptName'] ?? '').toString().trim();
+    final dtStr = (dims['datetimeHour'] ?? '').toString();
+    final reqs = (sum['requests'] as num?)?.toInt() ?? 0;
+    if (dtStr.length < 13 || reqs <= 0) continue;
+    final idx = bucketIndex[dtStr.substring(0, 13)];
+    if (idx == null) continue;
+    hourlyTotals[idx] += reqs;
+    if (script.isNotEmpty) {
+      final arr = scriptHourly.putIfAbsent(script, () => List<int>.filled(24, 0));
+      arr[idx] += reqs;
+    }
+  }
+
+  var totalReqs = 0;
+  var totalErrs = 0;
+  final byScript = <String, WorkerDailyMetrics>{};
+
+  for (final row in todayRows) {
+    if (row is! Map) continue;
+    final dims = row['dimensions'];
+    final sum = row['sum'];
+    final quantiles = row['quantiles'];
+    if (dims is! Map || sum is! Map) continue;
+    final script = (dims['scriptName'] ?? '').toString().trim();
+    final reqs = (sum['requests'] as num?)?.toInt() ?? 0;
+    final errs = (sum['errors'] as num?)?.toInt() ?? 0;
+    final subreqs = (sum['subrequests'] as num?)?.toInt() ?? 0;
+    final cpuP50 = quantiles is Map
+        ? ((quantiles['cpuTimeP50'] as num?)?.toDouble() ?? 0.0)
+        : 0.0;
+
+    totalReqs += reqs;
+    totalErrs += errs;
+    if (script.isEmpty) continue;
+
+    final prev = byScript[script];
+    if (prev == null) {
+      byScript[script] = WorkerDailyMetrics(
+        scriptName: script,
+        requests: reqs,
+        errors: errs,
+        subrequests: subreqs,
+        cpuP50Us: cpuP50,
+        hourlyCounts: scriptHourly[script] ?? List<int>.filled(24, 0),
+      );
+    } else {
+      byScript[script] = WorkerDailyMetrics(
+        scriptName: script,
+        requests: prev.requests + reqs,
+        errors: prev.errors + errs,
+        subrequests: prev.subrequests + subreqs,
+        cpuP50Us: cpuP50 > 0 ? cpuP50 : prev.cpuP50Us,
+        hourlyCounts: prev.hourlyCounts,
+      );
+    }
+  }
+
+  // 把近 24 小时有流量但今日 0 次的脚本也补上 0-today 条目以便详情页展示历史柱状图
+  for (final entry in scriptHourly.entries) {
+    byScript.putIfAbsent(
+      entry.key,
+      () => WorkerDailyMetrics(
+        scriptName: entry.key,
+        requests: 0,
+        errors: 0,
+        subrequests: 0,
+        hourlyCounts: entry.value,
+      ),
+    );
+  }
+
+  return AccountQuotaSnapshot(
+    accountId: accountId,
+    fetchedAt: now,
+    dailyLimit: dailyLimit,
+    totalRequestsToday: totalReqs,
+    totalErrorsToday: totalErrs,
+    byScript: byScript,
+    hourlyTotals: hourlyTotals,
+  );
+}

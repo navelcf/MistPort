@@ -72,6 +72,17 @@ class _StubCfApi extends CloudflareApiService {
     upgraded.add(scriptName);
     return true;
   }
+
+  @override
+  Future<AccountQuotaSnapshot> fetchAccountQuota(
+    String apiToken,
+    String accountId,
+  ) async =>
+      AccountQuotaSnapshot(
+        accountId: accountId,
+        fetchedAt: DateTime.utc(2026, 12, 27, 9, 0),
+        totalRequestsToday: 1200,
+      );
 }
 
 class _NoopCache extends LocalCache {

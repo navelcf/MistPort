@@ -287,6 +287,91 @@ class CloudflareApiService {
     );
   }
 
+  /// 查询单个 Cloudflare 账号的今日 Workers 免费额度消耗与各节点详细统计（GraphQL Analytics API）。
+  /// 需 Token 包含 `Account Analytics: Read` 只读权限；若缺权限优雅返回 `permissionMissing: true`，绝不阻断主流程。
+  Future<AccountQuotaSnapshot> fetchAccountQuota(
+    String apiToken,
+    String accountId,
+  ) async {
+    final nowUtc = DateTime.now().toUtc();
+    final todayStart = DateTime.utc(nowUtc.year, nowUtc.month, nowUtc.day);
+    final last24hStart = nowUtc.subtract(const Duration(hours: 24));
+
+    const query = r'''
+query MistPortQuota($accountTag: String!, $todayStart: Time!, $last24hStart: Time!, $now: Time!) {
+  viewer {
+    accounts(filter: { accountTag: $accountTag }) {
+      todayByScript: workersInvocationsAdaptive(
+        limit: 100
+        filter: { datetime_geq: $todayStart, datetime_leq: $now }
+      ) {
+        dimensions { scriptName }
+        sum { requests errors subrequests }
+        quantiles { cpuTimeP50 }
+      }
+      last24hByHour: workersInvocationsAdaptive(
+        limit: 500
+        filter: { datetime_geq: $last24hStart, datetime_leq: $now }
+      ) {
+        dimensions { scriptName datetimeHour }
+        sum { requests }
+      }
+    }
+  }
+}
+''';
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final req = await client.postUrl(Uri.parse('$_baseUrl/graphql'));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${apiToken.trim()}');
+      req.headers.set(HttpHeaders.userAgentHeader, 'cf-proxy-flutter/1.0');
+      req.headers.contentType = ContentType.json;
+      final bytes = utf8.encode(jsonEncode({
+        'query': query,
+        'variables': {
+          'accountTag': accountId,
+          'todayStart': todayStart.toIso8601String(),
+          'last24hStart': last24hStart.toIso8601String(),
+          'now': nowUtc.toIso8601String(),
+        },
+      }));
+      req.headers.contentLength = bytes.length;
+      req.add(bytes);
+
+      final resp = await req.close().timeout(const Duration(seconds: 20));
+      final bodyText = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode == 401 || resp.statusCode == 403) {
+        return AccountQuotaSnapshot(
+          accountId: accountId,
+          fetchedAt: nowUtc,
+          permissionMissing: true,
+        );
+      }
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        return AccountQuotaSnapshot(
+          accountId: accountId,
+          fetchedAt: nowUtc,
+          errorMessage: 'HTTP ${resp.statusCode}',
+        );
+      }
+      final decoded = jsonDecode(bodyText) as Map<String, dynamic>;
+      return parseAccountQuotaGraphql(
+        accountId: accountId,
+        decoded: decoded,
+        nowUtc: nowUtc,
+      );
+    } catch (e) {
+      return AccountQuotaSnapshot(
+        accountId: accountId,
+        fetchedAt: nowUtc,
+        errorMessage: e.toString(),
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// 仅原地升级已有显式 MistPort Worker 的内核脚本与版本标记：
   /// 升级前复核最新 settings，完整保留所有额外 plain_text 绑定；
   /// 若发现非 MistPort 节点或存在不可回写的机密/资源绑定，返回 false 跳过升级绝不丢弃绑定。

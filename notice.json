@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-27-1",
+  "date": "2026-12-27",
+  "title": "欢迎使用 MistPort 雾港",
+  "title_en": "Welcome to MistPort",
+  "items": [
+    "纯本地直连 Cloudflare 官方 API，零第三方服务器，所有 Token 均经系统原生加密存储。",
+    "工作台现已支持多账号每日 10 万免费额度圆环监控与各节点详细流量面板（需 Token 含「账户分析:读取」权限）。",
+    "基础功能（默认线路、自定义 IP、本机并发测速、全部导出方式）永久免费；点亮 GitHub Star 可解锁云端精选优选池。",
+    "如果不清楚怎么使用本软件，建议先点击下方「阅读 README」查看图文教程，遇到问题欢迎随时提 Issue！"
+  ],
+  "items_en": [
+    "Runs purely locally and talks directly to api.cloudflare.com with OS-native encrypted token storage.",
+    "Console now displays per-account 100k daily quota rings and per-worker traffic metrics (requires Account Analytics: Read).",
+    "Core features are 100% free forever; star on GitHub to unlock the live cloud-verified edge route pool.",
+    "New to MistPort? Tap Read README below for the full guide, or open a GitHub Issue anytime."
+  ]
+}

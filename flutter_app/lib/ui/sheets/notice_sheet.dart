@@ -38,6 +38,7 @@ class _NoticeSheetBodyState extends State<_NoticeSheetBody> {
   void initState() {
     super.initState();
     unawaited(_checkUpdate());
+    unawaited(widget.vm.refreshRemoteNotice());
   }
 
   Future<void> _checkUpdate() async {
@@ -71,6 +72,13 @@ class _NoticeSheetBodyState extends State<_NoticeSheetBody> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.vm,
+      builder: (context, _) => _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final vm = widget.vm;
     final s = vm.s;
     final cs = Theme.of(context).colorScheme;
@@ -79,6 +87,15 @@ class _NoticeSheetBodyState extends State<_NoticeSheetBody> {
     final okColor = isDark ? MistPalette.okDark : MistPalette.okLight;
     final hasNewer = _latest != null &&
         compareAppVersions(_latest!.version, AppConfig.appVersion) > 0;
+    final remote = vm.remoteNotice;
+    final noticeTitle = remote != null
+        ? (s.isEn ? remote.titleEn : remote.title)
+        : s.noticeTitle;
+    final noticeItems = remote != null && remote.items.isNotEmpty
+        ? (s.isEn ? remote.itemsEn : remote.items)
+        : s.noticeItems;
+    final noticeDate =
+        remote != null && remote.date.isNotEmpty ? remote.date : AppConfig.defaultNoticeDate;
 
     return SafeArea(
       child: ConstrainedBox(
@@ -108,15 +125,15 @@ class _NoticeSheetBodyState extends State<_NoticeSheetBody> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          s.noticeTitle,
+                          noticeTitle,
                           style: Theme.of(context).textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
                         ),
                         Text(
                           s.t(
-                            '当前版本 v${AppConfig.appVersion}',
-                            'Current version v${AppConfig.appVersion}',
+                            '当前版本 v${AppConfig.appVersion} · 公告 $noticeDate',
+                            'v${AppConfig.appVersion} · Notice $noticeDate',
                           ),
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 color: cs.onSurfaceVariant,
@@ -268,7 +285,7 @@ class _NoticeSheetBodyState extends State<_NoticeSheetBody> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (var i = 0; i < s.noticeItems.length; i++) ...[
+                    for (var i = 0; i < noticeItems.length; i++) ...[
                       if (i > 0) const SizedBox(height: 10),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -287,7 +304,7 @@ class _NoticeSheetBodyState extends State<_NoticeSheetBody> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              s.noticeItems[i],
+                              noticeItems[i],
                               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                     height: 1.5,
                                   ),

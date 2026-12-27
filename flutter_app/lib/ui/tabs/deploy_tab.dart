@@ -7,6 +7,7 @@ import '../pages/token_guide_page.dart';
 import '../theme/mist_theme.dart';
 import '../view_model.dart';
 import '../widgets/fade_slide_in.dart';
+import '../widgets/quota_widgets.dart';
 
 /// Tab 2「部署」：Cloudflare 多账号与 MistPort 节点管理台（支持新建、原地修改、删除、多账号去重切换，以及底部无 Token 手动接入）。
 class DeployTab extends StatefulWidget {
@@ -544,6 +545,20 @@ class _DeployTabState extends State<DeployTab> {
               ),
               const Spacer(),
               IconButton(
+                tooltip: s.t('刷新全部账号额度', 'Refresh Account Quotas'),
+                visualDensity: VisualDensity.compact,
+                icon: vm.loadingQuotaIds.isNotEmpty
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 1.8),
+                      )
+                    : const Icon(AppIcons.refresh, size: 17),
+                onPressed: vm.loadingQuotaIds.isNotEmpty
+                    ? null
+                    : () => vm.refreshAllAccountQuotas(),
+              ),
+              IconButton(
                 tooltip: s.tokenGuideBanner,
                 visualDensity: VisualDensity.compact,
                 icon: Icon(
@@ -555,7 +570,7 @@ class _DeployTabState extends State<DeployTab> {
                   MaterialPageRoute<void>(builder: (_) => TokenGuidePage(s: s)),
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 2),
               OutlinedButton.icon(
                 onPressed: () => _showAddAccountDialog(context),
                 style: OutlinedButton.styleFrom(
@@ -572,48 +587,85 @@ class _DeployTabState extends State<DeployTab> {
             ],
           ),
           const SizedBox(height: 12),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < vm.savedAccounts.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  _AccountChip(
-                    account: vm.savedAccounts[i],
-                    selected: vm.savedAccounts[i].accountId == activeAcc.accountId,
-                    onTap: () => vm.selectSavedAccount(vm.savedAccounts[i].accountId),
+          if (vm.savedAccounts.length == 1)
+            _AccountQuotaCard(
+              account: vm.savedAccounts.first,
+              quota: vm.accountQuotas[vm.savedAccounts.first.accountId],
+              loading: vm.loadingQuotaIds.contains(vm.savedAccounts.first.accountId),
+              selected: true,
+              fullWidth: true,
+              s: s,
+              onTap: () => vm.selectSavedAccount(vm.savedAccounts.first.accountId),
+              onTapPermissionHint: () =>
+                  showAnalyticsPermissionGuideDialog(context, s: s),
+            )
+          else
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < vm.savedAccounts.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    _AccountQuotaCard(
+                      account: vm.savedAccounts[i],
+                      quota: vm.accountQuotas[vm.savedAccounts[i].accountId],
+                      loading: vm.loadingQuotaIds
+                          .contains(vm.savedAccounts[i].accountId),
+                      selected: vm.savedAccounts[i].accountId == activeAcc.accountId,
+                      fullWidth: false,
+                      s: s,
+                      onTap: () =>
+                          vm.selectSavedAccount(vm.savedAccounts[i].accountId),
+                      onTapPermissionHint: () =>
+                          showAnalyticsPermissionGuideDialog(context, s: s),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          const SizedBox(height: 10),
+          Builder(
+            builder: (_) {
+              final resetDur =
+                  (vm.accountQuotas[activeAcc.accountId] ??
+                          AccountQuotaSnapshot(
+                            accountId: activeAcc.accountId,
+                            fetchedAt: DateTime.now().toUtc(),
+                          ))
+                      .timeUntilReset();
+              final resetLabel = s.t(
+                '距重置 ${resetDur.inHours}h ${resetDur.inMinutes % 60}m',
+                'Resets in ${resetDur.inHours}h ${resetDur.inMinutes % 60}m',
+              );
+              final prefix = activeAcc.workersSubdomain.isNotEmpty
+                  ? '${activeAcc.workersSubdomain}.workers.dev'
+                  : '${activeAcc.zones.length} ${s.t("个托管域名", "zone(s)")}';
+              return Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$prefix · $resetLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _confirmRemoveAccount(context, activeAcc),
+                    style: TextButton.styleFrom(
+                      foregroundColor: cs.onSurfaceVariant,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      s.removeAccountBtn,
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  activeAcc.workersSubdomain.isNotEmpty
-                      ? '${activeAcc.workersSubdomain}.workers.dev · ${activeAcc.zones.length} ${s.t("个托管域名", "zone(s)")}'
-                      : '${activeAcc.zones.length} ${s.t("个托管域名", "zone(s)")}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-                ),
-              ),
-              TextButton(
-                onPressed: () => _confirmRemoveAccount(context, activeAcc),
-                style: TextButton.styleFrom(
-                  foregroundColor: cs.onSurfaceVariant,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(
-                  s.removeAccountBtn,
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-            ],
+              );
+            },
           ),
         ],
       ),
@@ -800,16 +852,40 @@ class _DeployTabState extends State<DeployTab> {
                 builder: (context) {
                   final item = workers[i];
                   final isActive = _isCurrentActiveWorker(vm, item);
+                  final dispHost = isActive && (vm.activeHost?.isNotEmpty ?? false)
+                      ? vm.activeHost!
+                      : item.preferredHost;
+                  final dispTls = isActive ? vm.activeUseTls : item.useTls;
+                  final quota = vm.accountQuotas[activeAcc.accountId];
+                  final metrics = quota != null && quota.ok
+                      ? quota.byScript[item.scriptName]
+                      : null;
                   return _WorkerRowCard(
                     item: item,
                     isActive: isActive,
-                    displayHost: isActive && (vm.activeHost?.isNotEmpty ?? false)
-                        ? vm.activeHost!
-                        : item.preferredHost,
-                    displayUseTls: isActive ? vm.activeUseTls : item.useTls,
+                    displayHost: dispHost,
+                    displayUseTls: dispTls,
+                    metrics: metrics,
                     isDeleting: vm.deletingWorkerName == item.scriptName,
                     okColor: okColor,
                     s: s,
+                    onInspect: () => showWorkerMetricsSheet(
+                      context,
+                      item: item,
+                      displayHost: dispHost,
+                      displayUseTls: dispTls,
+                      isActive: isActive,
+                      quota: quota,
+                      s: s,
+                      onUse: () {
+                        vm.useWorker(item);
+                        _toast(
+                          context,
+                          s.t('已切换节点：${item.preferredHost}', 'Switched to ${item.preferredHost}'),
+                        );
+                      },
+                      onEdit: () => vm.startEditWorker(item),
+                    ),
                     onUse: () {
                       vm.useWorker(item);
                       _toast(
@@ -1208,67 +1284,177 @@ class _DeployTabState extends State<DeployTab> {
   }
 }
 
-class _AccountChip extends StatelessWidget {
-  const _AccountChip({
+class _AccountQuotaCard extends StatelessWidget {
+  const _AccountQuotaCard({
     required this.account,
+    required this.quota,
+    required this.loading,
     required this.selected,
+    required this.fullWidth,
+    required this.s,
     required this.onTap,
+    required this.onTapPermissionHint,
   });
 
   final SavedCfAccount account;
+  final AccountQuotaSnapshot? quota;
+  final bool loading;
   final bool selected;
+  final bool fullWidth;
+  final dynamic s;
   final VoidCallback onTap;
+  final VoidCallback onTapPermissionHint;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final shortName = account.accountName.replaceAll("'s Account", '');
-    return Material(
-      color: selected
-          ? cs.primary
-          : (isDark ? const Color(0xFF282C34) : const Color(0xFFF3F4F6)),
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: selected
-              ? cs.primary
-              : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE5E7EB)),
-          width: 0.8,
-        ),
+    final hasData = quota != null && quota!.ok;
+    final permMissing = quota != null && quota!.permissionMissing;
+    final usedRatio = hasData ? quota!.usedRatio : 0.0;
+    final remainingRatio = hasData ? quota!.remainingRatio : 0.0;
+    final ringColor = quotaStatusColor(
+      context,
+      usedRatio: usedRatio,
+      available: hasData,
+    );
+
+    final bg = selected
+        ? (isDark ? const Color(0xFF262B34) : const Color(0xFFF6F8FA))
+        : (isDark ? const Color(0xFF1F232A) : const Color(0xFFF9FAFB));
+    final borderColor = selected
+        ? cs.primary.withValues(alpha: isDark ? 0.65 : 0.55)
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.08)
+            : const Color(0xFFE7E9EE));
+
+    final cardContent = Material(
+      color: bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: borderColor, width: selected ? 1.2 : 0.7),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                shortName,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? cs.onPrimary : cs.onSurface,
-                ),
+              QuotaRingGauge(
+                remainingRatio: remainingRatio,
+                color: ringColor,
+                size: 46,
+                strokeWidth: 4.2,
+                loading: loading && quota == null,
+                available: hasData,
               ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: selected
-                      ? cs.onPrimary.withValues(alpha: 0.18)
-                      : cs.onSurface.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '${account.workers.length}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    fontFamily: 'monospace',
-                    color: selected ? cs.onPrimary : cs.onSurfaceVariant,
-                  ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            shortName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSurface,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6.5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? cs.primary.withValues(alpha: 0.14)
+                                : cs.onSurface.withValues(alpha: 0.07),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${account.workers.length}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'monospace',
+                              color: selected ? cs.primary : cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    if (hasData) ...[
+                      Text(
+                        s.t(
+                          '今日已用 ${formatCompactCount(quota!.totalRequestsToday)} / ${formatCompactCount(quota!.dailyLimit)}',
+                          'Used ${formatCompactCount(quota!.totalRequestsToday)} / ${formatCompactCount(quota!.dailyLimit)}',
+                        ) as String,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w600,
+                          color: usedRatio >= 0.85
+                              ? cs.error
+                              : cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ] else if (permMissing) ...[
+                      GestureDetector(
+                        onTap: onTapPermissionHint,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                s.t(
+                                  '补充「账户分析:读取」看额度',
+                                  'Add Analytics:Read for quota',
+                                ) as String,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: cs.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              AppIcons.disclosure,
+                              size: 13,
+                              color: cs.primary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      Text(
+                        loading
+                            ? (s.t('正在读取今日额度...', 'Loading daily quota...') as String)
+                            : (s.t('今日免费额度 100k/天', 'Free tier 100k/day') as String),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],
@@ -1276,6 +1462,9 @@ class _AccountChip extends StatelessWidget {
         ),
       ),
     );
+
+    if (fullWidth) return cardContent;
+    return SizedBox(width: 248, child: cardContent);
   }
 }
 
@@ -1285,9 +1474,11 @@ class _WorkerRowCard extends StatelessWidget {
     required this.isActive,
     required this.displayHost,
     required this.displayUseTls,
+    this.metrics,
     required this.isDeleting,
     required this.okColor,
     required this.s,
+    required this.onInspect,
     required this.onUse,
     required this.onEdit,
     required this.onDelete,
@@ -1297,9 +1488,11 @@ class _WorkerRowCard extends StatelessWidget {
   final bool isActive;
   final String displayHost;
   final bool displayUseTls;
+  final WorkerDailyMetrics? metrics;
   final bool isDeleting;
   final Color okColor;
   final dynamic s;
+  final VoidCallback onInspect;
   final VoidCallback onUse;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -1309,7 +1502,7 @@ class _WorkerRowCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF23262C) : const Color(0xFFF4F4F6),
         borderRadius: BorderRadius.circular(14),
@@ -1358,6 +1551,14 @@ class _WorkerRowCard extends StatelessWidget {
                           : s.proxyOffBadge) as String,
                       color: item.hasProxyFallback ? okColor : cs.onSurfaceVariant,
                     ),
+                    if (metrics != null)
+                      _MiniTag(
+                        text: s.t(
+                          '今日 ${formatCompactCount(metrics!.requests)}',
+                          'Today ${formatCompactCount(metrics!.requests)}',
+                        ) as String,
+                        color: cs.primary,
+                      ),
                   ],
                 ),
               ),
@@ -1383,7 +1584,7 @@ class _WorkerRowCard extends StatelessWidget {
                 TextButton(
                   onPressed: onUse,
                   style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
@@ -1392,6 +1593,12 @@ class _WorkerRowCard extends StatelessWidget {
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                   ),
                 ),
+              IconButton(
+                tooltip: s.t('查看节点详细数据', 'Node Traffic Stats') as String,
+                icon: Icon(AppIcons.chart, size: 17, color: cs.primary),
+                visualDensity: VisualDensity.compact,
+                onPressed: onInspect,
+              ),
               IconButton(
                 tooltip: s.editWorkerTip as String,
                 icon: Icon(AppIcons.edit, size: 17, color: cs.onSurfaceVariant),

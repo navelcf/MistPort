@@ -74,6 +74,17 @@ class _FakeCfApi extends CloudflareApiService {
   }
 
   @override
+  Future<AccountQuotaSnapshot> fetchAccountQuota(
+    String apiToken,
+    String accountId,
+  ) async =>
+      AccountQuotaSnapshot(
+        accountId: accountId,
+        fetchedAt: DateTime.utc(2026, 12, 27, 9, 0),
+        totalRequestsToday: 4200,
+      );
+
+  @override
   Future<List<CfAccount>> inspectAccounts(
     String apiToken, {
     String manualAccountId = '',
@@ -557,6 +568,79 @@ void main() {
       expect(vm.currentSavedAccount!.workers, isEmpty);
       expect(vm.activeHost, isNull);
       vm.dispose();
+    });
+
+    test('parseAccountQuotaGraphql parses daily requests, 24h buckets and missing permission', () {
+      final now = DateTime.utc(2026, 12, 27, 9, 30);
+      final snap = parseAccountQuotaGraphql(
+        accountId: 'acc-1',
+        nowUtc: now,
+        decoded: {
+          'data': {
+            'viewer': {
+              'accounts': [
+                {
+                  'todayByScript': [
+                    {
+                      'dimensions': {'scriptName': 'edge'},
+                      'sum': {'requests': 12500, 'errors': 12, 'subrequests': 3400},
+                      'quantiles': {'cpuTimeP50': 850.0},
+                    },
+                    {
+                      'dimensions': {'scriptName': 'edge-2'},
+                      'sum': {'requests': 2500, 'errors': 0, 'subrequests': 500},
+                      'quantiles': {'cpuTimeP50': 400.0},
+                    },
+                  ],
+                  'last24hByHour': [
+                    {
+                      'dimensions': {
+                        'scriptName': 'edge',
+                        'datetimeHour': '2026-12-27T09:00:00Z',
+                      },
+                      'sum': {'requests': 900},
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      );
+
+      expect(snap.ok, isTrue);
+      expect(snap.totalRequestsToday, 15000);
+      expect(snap.remainingRequests, 85000);
+      expect(snap.usedRatio, closeTo(0.15, 0.001));
+      expect(snap.byScript['edge']!.requests, 12500);
+      expect(snap.byScript['edge']!.cpuP50Ms, closeTo(0.85, 0.01));
+      expect(snap.byScript['edge']!.hourlyCounts.last, 900);
+
+      // 缺权限错误被精准识别为 permissionMissing
+      final denied = parseAccountQuotaGraphql(
+        accountId: 'acc-1',
+        nowUtc: now,
+        decoded: {
+          'errors': [
+            {'message': 'not authorized to access account analytics'},
+          ],
+        },
+      );
+      expect(denied.permissionMissing, isTrue);
+      expect(denied.ok, isFalse);
+
+      // 远端公告解析
+      final notice = RemoteNotice.tryParse({
+        'id': '2026-12-27-1',
+        'date': '2026-12-27',
+        'title': '测试公告',
+        'title_en': 'Test Notice',
+        'items': ['第一条'],
+        'items_en': ['Item 1'],
+      });
+      expect(notice, isNotNull);
+      expect(notice!.id, '2026-12-27-1');
+      expect(notice.itemsEn, ['Item 1']);
     });
   });
 }

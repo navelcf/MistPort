@@ -4,7 +4,7 @@ library;
 abstract final class AppConfig {
   static const appName = 'MistPort';
   static const appSubtitle = '雾港 · Cloudflare 边缘节点工作台';
-  static const appVersion = '1.0.11';
+  static const appVersion = '1.1.0';
 
   /// 内置 worker_template.js 模板代号；每次修改 Worker 内核脚本时递增，
   /// 导入 API Token 时将自动识别并平滑升级旧版节点（保留原有 UUID、ProxyIP 与域名绑定）。
@@ -29,9 +29,13 @@ abstract final class AppConfig {
   /// 可选：专用联系邮箱（留空则公告弹窗里只展示 GitHub Issues，更保护隐私）
   static const contactEmail = '';
 
-  /// 可选：远端公告 JSON 地址（部署到你仓库 raw 链接后，不发新版也能推送最新公告）
-  /// 格式示例：{"version":"1.0.1","date":"2026-12-26","title":"...","items":["..."]}
-  static const remoteNoticeUrl = '';
+  /// 远端动态公告 JSON 地址（直接编辑仓库根目录 notice.json 即可实时下发给所有用户，无需发新版）：
+  /// 优先经由 Hub 同域边缘缓存拉取（国内直连稳连），失败自动回退 GitHub Raw。
+  static const remoteNoticeUrl =
+      'https://raw.githubusercontent.com/navelcf/MistPort/main/notice.json';
+
+  static String get hubNoticeUrl =>
+      isHubConfigured ? '${hubBaseUrl.trim().replaceAll(RegExp(r'/+$'), '')}/api/notice' : '';
 
   /// 内置离线默认公告（无远端公告或断网时展示）
   static const defaultNoticeTitle = '欢迎使用 MistPort 雾港 v1.0';
